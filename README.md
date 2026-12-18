@@ -113,11 +113,23 @@ Les scénarios (manuels et automatiques) sont **embarqués dans le fichier `.dat
 ## Architecture technique
 
 - **Aucun framework** : HTML + CSS + JavaScript vanilla (~6800 lignes dans `app.js`).
-- **Aucun backend** : tout tourne dans le navigateur. Les librairies externes (Chart.js, xlsx-js-style, jsPDF, pptxgenjs) sont chargées depuis un CDN.
+- **Aucun backend** : tout tourne dans le navigateur.
+- **Aucun appel à Internet** : les bibliothèques sont copiées dans `vendor/`, à version figée. L'outil fonctionne donc hors ligne et ne dépend d'aucun service extérieur :
+  - Chart.js 4.6.3 ;
+  - xlsx-js-style 1.2.0 ;
+  - jsPDF 2.5.1 et jsPDF-AutoTable 3.5.28 ;
+  - PptxGenJS 3.12.0.
+- **Sécurité** :
+  - une politique de sécurité (CSP) interdit les scripts et connexions extérieurs ;
+  - tous les noms saisis ou importés (professeurs, matières, classes) sont échappés avant affichage ;
+  - un fichier `.data` piégé ne peut donc pas exécuter de code.
 - **Persistance** :
   - Session courante : `localStorage` (clé `DHG_Data_V9`).
   - Sauvegarde durable : fichier `.data` (JSON) téléchargé/rechargé manuellement — c'est le format d'échange et d'archivage.
-- **Thème** : palette « Claude Design » (polices IBM Plex Serif/Sans, fond crème, marine/terracotta/vert/violet), avec mode sombre. Variables CSS centralisées dans `style.css`.
+- **Thème** : « La fabrique », celui du répertoire des projets (fond lavande, encre `#161541`, bordures 2 px, ombre dure), avec mode sombre. Polices système, plus d'appel à Google Fonts.
+- **Téléphone et tablette** : le menu se replie derrière un bouton « Menu », et les tableaux défilent dans leur carte.
+- **Accessibilité** : vérifiée avec axe-core (critères RGAA/WCAG A et AA), aucune anomalie sur les neuf rubriques. Les champs générés dans les tableaux reçoivent automatiquement un nom (ligne et colonne).
+- Le module « Spécialités & EDS » n'apparaît qu'en lycée.
 - **Hébergement** : GitHub Pages (page statique), `index.html` redirige vers `versuntrm.html`.
 
 ---
@@ -148,8 +160,7 @@ python3 -m http.server 8080
 versuntrm.html        Page principale de l'application
 app.js                 Toute la logique métier (calculs, rendu, exports, moteur de scénarios)
 style.css              Thème visuel (variables CSS, composants)
-versuntrm.dc.html       Maquette de design (Claude Design) — référence visuelle, non fonctionnelle
-versuntrm_backup.html   Ancienne version de secours
+vendor/                Bibliothèques à version figée (graphiques, Excel, PDF, PowerPoint)
 index.html              Redirection GitHub Pages vers versuntrm.html
 ```
 

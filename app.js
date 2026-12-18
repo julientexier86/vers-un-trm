@@ -1,3 +1,12 @@
+// Échappement de tout texte inséré dans du HTML (noms de professeurs, matières, classes saisis ou importés).
+function escHtml(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+// Texte passé en argument dans un attribut onclick="f(...)" : chaîne JSON, puis échappée pour l'attribut.
+function jsArg(value) {
+    return escHtml(JSON.stringify(String(value == null ? "" : value)));
+}
+
 /**
  * DHG MANAGER V2 - Version Finale
  */
@@ -369,6 +378,9 @@ function initYearSelector() {
 }
 
 function initUI() {
+    // Le module Spécialités & EDS ne concerne que le lycée général et technologique
+    const menuEds = document.getElementById('menu-eds');
+    if (menuEds) menuEds.style.display = DATA.type === 'college' ? 'none' : '';
     document.getElementById('global-dhg-display').value = DATA.config.total;
     document.getElementById('global-hp').value = DATA.config.hp;
     document.getElementById('global-hsa').value = DATA.config.hsa;
@@ -377,7 +389,52 @@ function initUI() {
     renderSubjectsConfig();
 }
 
+// Menu repliable sur téléphone
+function basculerMenu(force) {
+    const ouvert = typeof force === 'boolean' ? force : !document.body.classList.contains('menu-ouvert');
+    document.body.classList.toggle('menu-ouvert', ouvert);
+    const b = document.querySelector('.menu-toggle');
+    if (b) b.setAttribute('aria-expanded', String(ouvert));
+}
+
+// Accessibilité : donne un nom aux champs générés sans étiquette (en-tête de colonne + libellé de ligne),
+// et rend focalisables au clavier les zones qui défilent.
+function nommerChampsSansEtiquette(racine = document) {
+    racine.querySelectorAll('input:not([type=hidden]):not([type=file]), select, textarea').forEach(el => {
+        if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.title) return;
+        if (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) return;
+        if (el.closest('label')) return;
+        let nom = el.placeholder || '';
+        const td = el.closest('td, th');
+        if (!nom && td) {
+            const tr = td.parentElement;
+            const table = td.closest('table');
+            const idx = Array.prototype.indexOf.call(tr.children, td);
+            const enTetes = table ? table.querySelectorAll('thead tr:last-child th, thead tr:last-child td') : [];
+            const col = enTetes[idx] ? enTetes[idx].innerText.trim() : '';
+            const ligne = tr.children[0] && tr.children[0] !== td ? tr.children[0].innerText.trim() : '';
+            nom = [ligne, col].filter(Boolean).join(' — ');
+        }
+        if (!nom) {
+            const prec = el.previousElementSibling;
+            if (prec && prec.innerText) nom = prec.innerText.trim();
+        }
+        el.setAttribute('aria-label', (nom || 'Valeur').replace(/\s+/g, ' ').slice(0, 120));
+    });
+    racine.querySelectorAll('.grid-wrapper, .team-table, [style*="overflow"]').forEach(z => {
+        if (z.scrollWidth > z.clientWidth + 2 || z.scrollHeight > z.clientHeight + 2) {
+            if (!z.hasAttribute('tabindex')) z.setAttribute('tabindex', '0');
+        }
+    });
+}
+let minuteurEtiquettes = null;
+new MutationObserver(() => {
+    clearTimeout(minuteurEtiquettes);
+    minuteurEtiquettes = setTimeout(() => nommerChampsSansEtiquette(), 60);
+}).observe(document.documentElement, { childList: true, subtree: true });
+
 function nav(id, btn) {
+    if (window.matchMedia('(max-width: 900px)').matches) basculerMenu(false);
     // Blocage si EDS cliqué en mode collège
     if(id === 'eds' && DATA.type === 'college') {
         alert("Ce module est réservé aux structures Lycée (EDS/Spécialités).");
@@ -422,7 +479,7 @@ function drawDashboardChart() {
                     Math.max(0, solde), 
                     solde < 0 ? Math.abs(solde) : 0
                 ],
-                backgroundColor: ['#3498db', '#2ecc71', '#e74c3c']
+                backgroundColor: ['#1f5f9a', '#1f7a45', '#b3261e']
             }]
         },
         options: { 
@@ -568,22 +625,22 @@ function renderStructure() {
         const threshold = getThresholdLimit(lvl.level, DATA.type);
         let alertHTML = '';
         if (avg > threshold) {
-            alertHTML = `<span style="background:var(--danger); color:white; padding:2px 6px; border-radius:10px; font-size:0.75rem; margin-left:6px;" title="Seuil dépassé (${threshold} max)">⚠️ Dépassement (${threshold} max)</span>`;
+            alertHTML = `<span style="background:var(--danger); color:white; padding:2px 6px; border-radius:10px; font-size:0.75rem; margin-left:6px;" title="Seuil dépassé (${escHtml(threshold)} max)">⚠️ Dépassement (${escHtml(threshold)} max)</span>`;
         } else if (lvl.div > 0 && avg >= threshold - 2) {
-            alertHTML = `<span style="background:var(--accent); color:white; padding:2px 6px; border-radius:10px; font-size:0.75rem; margin-left:6px;" title="Seuil proche (${threshold} max)">⚠️ Proche seuil</span>`;
+            alertHTML = `<span style="background:var(--accent); color:white; padding:2px 6px; border-radius:10px; font-size:0.75rem; margin-left:6px;" title="Seuil proche (${escHtml(threshold)} max)">⚠️ Proche seuil</span>`;
         }
 
         tbody.innerHTML += `<tr>
-            <td><b>${lvl.level}</b></td>
-            <td><input type="number" value="${lvl.students}" onchange="updStruct(${idx},'students',this.value)"></td>
-            <td><input type="number" value="${lvl.div}" onchange="updStruct(${idx},'div',this.value)"></td>
+            <td><b>${escHtml(lvl.level)}</b></td>
+            <td><input type="number" value="${escHtml(lvl.students)}" onchange="updStruct(${escHtml(idx)},'students',this.value)"></td>
+            <td><input type="number" value="${escHtml(lvl.div)}" onchange="updStruct(${escHtml(idx)},'div',this.value)"></td>
             <td>${lvl.div>0 ? avg.toFixed(1) : 0}${alertHTML}</td>
-            <td><input type="number" value="${lvl.target}" step="0.5" style="background:#fffbe6; font-weight:bold; text-align:center;" onchange="updStruct(${idx},'target',this.value)"></td>
+            <td><input type="number" value="${escHtml(lvl.target)}" step="0.5" style="background:#fffbe6; font-weight:bold; text-align:center;" onchange="updStruct(${escHtml(idx)},'target',this.value)"></td>
             <td style="font-weight:bold; color:var(--primary)">${besoin.toFixed(1)} h</td>
             <td>
                 <div style="display:flex; gap:5px; justify-content:center;">
-                    <button class="btn-sm btn-warning" onclick="renameLevel(${idx})">✏️</button>
-                    <button class="btn-sm btn-danger" onclick="deleteLevel(${idx})">🗑️</button>
+                    <button class="btn-sm btn-warning" onclick="renameLevel(${escHtml(idx)})">✏️</button>
+                    <button class="btn-sm btn-danger" onclick="deleteLevel(${escHtml(idx)})">🗑️</button>
                 </div>
             </td>
         </tr>`;
@@ -600,7 +657,7 @@ function renderStructure() {
         </td>
         <td>
             <div class="supp-label-group">
-                <input type="number" class="input-supp" value="${suppTotal}" onchange="updSupp(this.value)">
+                <input type="number" class="input-supp" value="${escHtml(suppTotal)}" onchange="updSupp(this.value)">
             </div>
         </td>
         <td style="font-weight:bold;">${suppTotal.toFixed(1)} h</td>
@@ -609,7 +666,7 @@ function renderStructure() {
     `;
 
     const moyGen = totDiv > 0 ? (totEleves / totDiv).toFixed(1) : 0;
-    tbody.innerHTML += `<tr class="structure-total-row"><td>TOTAL GÉNÉRAL</td><td>${totEleves}</td><td>${totDiv}</td><td>${moyGen}</td><td style="text-align:right;">Total Moyens :</td><td style="color:#f1c40f;">${totHeures.toFixed(1)} h</td><td></td></tr>`;
+    tbody.innerHTML += `<tr class="structure-total-row"><td>TOTAL GÉNÉRAL</td><td>${escHtml(totEleves)}</td><td>${escHtml(totDiv)}</td><td>${escHtml(moyGen)}</td><td style="text-align:right;">Total Moyens :</td><td style="color:#f1c40f;">${totHeures.toFixed(1)} h</td><td></td></tr>`;
     
     // Génération des badges classes en bas de page
     const c = document.getElementById('class-list-container'); c.innerHTML = '';
@@ -621,7 +678,7 @@ function renderStructure() {
         for(let i=0; i<lvl.div; i++) {
             const defId = `${prefix}${String.fromCharCode(65+i)}`;
             const displayName = DATA.classNames && DATA.classNames[defId] ? DATA.classNames[defId] : defId;
-            c.innerHTML += `<span style="background:var(--secondary); color:white; padding:4px 8px; border-radius:4px; font-size:0.8rem;">${displayName}</span>`;
+            c.innerHTML += `<span style="background:var(--secondary); color:white; padding:4px 8px; border-radius:4px; font-size:0.8rem;">${escHtml(displayName)}</span>`;
         }
     });
 
@@ -739,7 +796,7 @@ function calculateNeeds() {
 
 function renderGridSystem() {
     const tabs = document.getElementById('grid-tabs');
-    tabs.innerHTML = DATA.structure.map((l,i) => `<div class="tab ${i===0?'active':''}" onclick="changeTab(this, ${i})">${l.level}</div>`).join('');
+    tabs.innerHTML = DATA.structure.map((l,i) => `<div class="tab ${i===0?'active':''}" onclick="changeTab(this, ${escHtml(i)})">${escHtml(l.level)}</div>`).join('');
     
     tabs.innerHTML += `<div class="tab global-tab" onclick="changeTab(this, -1)">🌍 Vue Globale</div>`;
     
@@ -807,36 +864,36 @@ function renderLevelGrid(idx) {
     let h = `<div class="grid-wrapper"><table class="grid-table">
     <thead>
         <tr>
-            <th class="th-class" style="vertical-align:bottom; padding-bottom:10px;"><span style="font-size:1.1rem; color:#2c3e50;">${name}</span></th>
+            <th class="th-class" style="vertical-align:bottom; padding-bottom:10px;"><span style="font-size:1.1rem; color:#2c3e50;">${escHtml(name)}</span></th>
             ${visibleSubjects.map(s => {
                 const safeS = s.replace(/'/g, "\\'");
-                return `<th class="th-vertical"><span class="del-badge" onclick="delSubject('${safeS}')">×</span><div class="th-text-wrapper">${s}</div></th>`;
+                return `<th class="th-vertical"><span class="del-badge" onclick="delSubject(${jsArg(s)})">×</span><div class="th-text-wrapper">${escHtml(s)}</div></th>`;
             }).join('')}
             <th class="th-vertical" style="vertical-align:bottom;"><div style="writing-mode:vertical-rl; transform:rotate(180deg); color:#2c3e50; font-weight:bold; height:auto; margin:0 auto;">TOTAL</div></th>
         </tr>
     </thead>
     <tbody>
     
-    <tr style="background:#fcf3ff;"><td style="text-align:center; font-weight:bold; color:#8e44ad; font-size:0.75rem;">Coeff.</td>
-    ${visibleSubjects.map(s => `<td><input class="inp-coef" value="${DATA.levelConfig[name][s].coef || 1}" onchange="updLvl('${safeName}','${s.replace(/'/g, "\\'")}','coef',this.value)"></td>`).join('')}
+    <tr style="background:#fcf3ff;"><td style="text-align:center; font-weight:bold; color:#6c2f86; font-size:0.75rem;">Coeff.</td>
+    ${visibleSubjects.map(s => `<td><input class="inp-coef" value="${escHtml(DATA.levelConfig[name][s].coef || 1)}" onchange="updLvl(${jsArg(name)},${jsArg(s)},'coef',this.value)"></td>`).join('')}
     <td style="background:#f4f6f9;"></td></tr>
     
-    <tr style="background:#fff;"><td style="text-align:center; font-weight:bold; color:#7f8c8d; font-size:0.75rem;">Off.</td>
+    <tr style="background:#fff;"><td style="text-align:center; font-weight:bold; color:#4f5b5c; font-size:0.75rem;">Off.</td>
     ${visibleSubjects.map(s => {
         const m = DATA.subjectMeta[s];
-        if (m.mode === 'level') return `<td style="background:#fdf2e9; color:#d35400; font-weight:bold; text-align:center;">${m.volLevel[name] || 0}</td>`;
-        return `<td><input class="inp-hours" value="${DATA.levelConfig[name][s].base}" onchange="updLvl('${safeName}','${s.replace(/'/g, "\\'")}','base',this.value)"></td>`;
+        if (m.mode === 'level') return `<td style="background:#fdf2e9; color:#a3420b; font-weight:bold; text-align:center;">${escHtml(m.volLevel[name] || 0)}</td>`;
+        return `<td><input class="inp-hours" value="${escHtml(DATA.levelConfig[name][s].base)}" onchange="updLvl(${jsArg(name)},${jsArg(s)},'base',this.value)"></td>`;
     }).join('')}
     <td rowspan="2" id="tot-lvl" style="font-weight:bold; font-size:1.1rem; vertical-align:middle;">-</td></tr>
     
-    <tr style="background:#fffcf5;"><td style="text-align:center; font-weight:bold; color:#d35400; font-size:0.65rem;">Autonomie</td>
+    <tr style="background:#fffcf5;"><td style="text-align:center; font-weight:bold; color:#a3420b; font-size:0.65rem;">Autonomie</td>
     ${visibleSubjects.map(s => {
         if (DATA.subjectMeta[s].mode === 'level') return `<td style="background:#fdf2e9;"></td>`; 
-        return `<td><input class="inp-marge" value="${DATA.levelConfig[name][s].marge}" onchange="updLvl('${safeName}','${s.replace(/'/g, "\\'")}','marge',this.value)"></td>`;
+        return `<td><input class="inp-marge" value="${escHtml(DATA.levelConfig[name][s].marge)}" onchange="updLvl(${jsArg(name)},${jsArg(s)},'marge',this.value)"></td>`;
     }).join('')}
     </tr>
     
-    <tr style="height:15px; background:#f4f6f9;"><td colspan="${visibleSubjects.length+2}"></td></tr>`;
+    <tr style="height:15px; background:#f4f6f9;"><td colspan="${escHtml(visibleSubjects.length+2)}"></td></tr>`;
     
     // 4. CALCUL DES CLASSES
     let grandTotalLevel = 0;
@@ -852,8 +909,8 @@ function renderLevelGrid(idx) {
 
         h += `<tr style="background:${isOv ? '#eaf2f8' : 'white'}">
             <td class="td-class">
-                <button class="class-name-btn" onclick="renameClass('${safeC}')">${displayName}</button>
-                <label style="display:block; font-size:0.6rem;"><input type="checkbox" ${isOv?'checked':''} onchange="toggleOv('${safeC}')"> Perso.</label>
+                <button class="class-name-btn" onclick="renameClass(${jsArg(c)})">${escHtml(displayName)}</button>
+                <label style="display:block; font-size:0.6rem;"><input type="checkbox" ${isOv?'checked':''} onchange="toggleOv(${jsArg(c)})"> Perso.</label>
             </td>`;
             
         visibleSubjects.forEach(s => {
@@ -863,7 +920,7 @@ function renderLevelGrid(idx) {
                 let v = isOv && DATA.classOverrides[c][s] ? DATA.classOverrides[c][s] : DATA.levelConfig[name][s];
                 const cellTotal = ((v.base||0) + (v.marge||0)) * (DATA.levelConfig[name][s].coef || 1.0);
                 rowT += cellTotal; colTotals[s] += cellTotal; 
-                h += `<td style="${isOv?'':'opacity:0.6; pointer-events:none;'}"><div class="vertical-stack"><input class="inp-hours" value="${v.base}" onchange="updOv('${safeC}','${s.replace(/'/g, "\\'")}','base',this.value)"><input class="inp-marge" value="${v.marge}" onchange="updOv('${safeC}','${s.replace(/'/g, "\\'")}','marge',this.value)"></div></td>`;
+                h += `<td style="${isOv?'':'opacity:0.6; pointer-events:none;'}"><div class="vertical-stack"><input class="inp-hours" value="${escHtml(v.base)}" onchange="updOv(${jsArg(c)},${jsArg(s)},'base',this.value)"><input class="inp-marge" value="${escHtml(v.marge)}" onchange="updOv(${jsArg(c)},${jsArg(s)},'marge',this.value)"></div></td>`;
             }
         });
         grandTotalLevel += rowT;
@@ -886,9 +943,9 @@ function renderLevelGrid(idx) {
     }
 
     if (totalEdsNiveau > 0) {
-        h += `<tr style="background:#ebf5fb; font-style:italic; font-weight:bold; color:#2980b9;">
+        h += `<tr style="background:#ebf5fb; font-style:italic; font-weight:bold; color:#1f5f9a;">
             <td style="text-align:right; padding-right:10px;">🎓 Spécialités (EDS)</td>
-            <td colspan="${visibleSubjects.length}" style="text-align:left; padding-left:20px; color:#7f8c8d; font-weight:normal;">
+            <td colspan="${visibleSubjects.length}" style="text-align:left; padding-left:20px; color:#4f5b5c; font-weight:normal;">
                 Volume global calculé dans l'onglet Spécialités
             </td>
             <td>${totalEdsNiveau.toFixed(1)}</td>
@@ -944,10 +1001,10 @@ function renderGlobalGrid() {
     // Construction de l'en-tête de la table
     let h = `<div class="grid-wrapper"><table class="grid-table" style="font-size:0.8rem;">
     <thead><tr><th class="th-class" style="width:100px;">Classe / Niveau</th>
-    ${subjectsDiv.map(s => `<th class="th-vertical" style="height:120px;"><div class="th-text-wrapper" style="height:80px;">${s}</div></th>`).join('')}
-    ${subjectsLevel.map(s => `<th class="th-vertical" style="height:120px; background:#fdf2e9; border-bottom:2px solid #e67e22;"><div class="th-text-wrapper" style="height:80px; color:#d35400;">${s}<br>(Niv)</div></th>`).join('')}
-    ${subjectsEtab.map(s => `<th class="th-vertical" style="height:120px; background:#e8f8f5; border-bottom:2px solid #1abc9c;"><div class="th-text-wrapper" style="height:80px; color:#16a085;">${s}<br>(Etab)</div></th>`).join('')}
-    <th class="th-vertical" style="height:120px; background:#fffcf5; border-bottom:2px solid #f39c12;"><div class="th-text-wrapper" style="height:80px; color:#d35400;">Dégagements<br>(Interne)</div></th>
+    ${subjectsDiv.map(s => `<th class="th-vertical" style="height:120px;"><div class="th-text-wrapper" style="height:80px;">${escHtml(s)}</div></th>`).join('')}
+    ${subjectsLevel.map(s => `<th class="th-vertical" style="height:120px; background:#fdf2e9; border-bottom:2px solid #a3520f;"><div class="th-text-wrapper" style="height:80px; color:#a3420b;">${escHtml(s)}<br>(Niv)</div></th>`).join('')}
+    ${subjectsEtab.map(s => `<th class="th-vertical" style="height:120px; background:#e8f8f5; border-bottom:2px solid #0e6e5b;"><div class="th-text-wrapper" style="height:80px; color:#0e6e5b;">${escHtml(s)}<br>(Etab)</div></th>`).join('')}
+    <th class="th-vertical" style="height:120px; background:#fffcf5; border-bottom:2px solid #8a5a00;"><div class="th-text-wrapper" style="height:80px; color:#a3420b;">Dégagements<br>(Interne)</div></th>
     <th class="th-vertical" style="height:120px;"><div style="writing-mode:vertical-rl; transform:rotate(180deg); margin:0 auto;">Total</div></th>
     </tr></thead><tbody>`;
 
@@ -967,7 +1024,7 @@ function renderGlobalGrid() {
              const displayName = (DATA.classNames && DATA.classNames[c]) ? DATA.classNames[c] : c;
              let rowTotal = 0;
              
-             h += `<tr><td style="font-weight:bold; padding-left:15px;">${displayName}</td>`;
+             h += `<tr><td style="font-weight:bold; padding-left:15px;">${escHtml(displayName)}</td>`;
              
              subjectsDiv.forEach(s => {
                  let val = 0;
@@ -1013,18 +1070,18 @@ function renderGlobalGrid() {
         // Affichage de la ligne EDS si applicable
         if (totalEdsNiveau > 0) {
             h += `<tr style="background:#ebf5fb; font-style:italic;">
-                <td style="text-align:left; padding-left:25px; color:#2980b9;">↳ Spécialités (EDS)</td>
-                <td colspan="${subjectsDiv.length}" style="color:#7f8c8d; font-size:0.75rem; text-align:center;">Volume global du niveau</td>`;
+                <td style="text-align:left; padding-left:25px; color:#1f5f9a;">↳ Spécialités (EDS)</td>
+                <td colspan="${subjectsDiv.length}" style="color:#4f5b5c; font-size:0.75rem; text-align:center;">Volume global du niveau</td>`;
             
             subjectsLevel.forEach(s => h += `<td style="background:#fdf2e9; opacity:0.5;">-</td>`);
             subjectsEtab.forEach(s => h += `<td style="background:#e8f8f5; opacity:0.5;">-</td>`);
             h += `<td style="background:#fffcf5; opacity:0.5;">-</td>`;
-            h += `<td style="font-weight:bold; color:#2980b9;">${totalEdsNiveau.toFixed(1)}</td></tr>`;
+            h += `<td style="font-weight:bold; color:#1f5f9a;">${totalEdsNiveau.toFixed(1)}</td></tr>`;
         }
 
         // --- 3. SOUS-TOTAL DU NIVEAU ---
-        h += `<tr style="background:#ecf0f1; border-top:1px solid #bdc3c7; font-weight:bold;">
-            <td style="text-align:right; color:#2c3e50; font-style:italic;">SOUS-TOTAL ${name.toUpperCase()}</td>`;
+        h += `<tr style="background:#ecf0f1; border-top:1px solid #6b7273; font-weight:bold;">
+            <td style="text-align:right; color:#2c3e50; font-style:italic;">SOUS-TOTAL ${escHtml(name.toUpperCase())}</td>`;
         
         let subRowSum = totalEdsNiveau; 
         subjectsDiv.forEach(s => {
@@ -1037,14 +1094,14 @@ function renderGlobalGrid() {
             const val = DATA.subjectMeta[s].volLevel ? parseFloat(DATA.subjectMeta[s].volLevel[name] || 0) : 0;
             colTotals[s] += val;
             subRowSum += val;
-            h += `<td style="background:#fae5d3; color:#d35400;">${val > 0 ? val.toFixed(1) : '-'}</td>`;
+            h += `<td style="background:#fae5d3; color:#a3420b;">${val > 0 ? val.toFixed(1) : '-'}</td>`;
         });
 
         subjectsEtab.forEach(s => h += `<td style="background:#e8f8f5;">-</td>`);
         h += `<td style="background:#fffcf5;">-</td>`;
 
         grandTotalTotalEtab += subRowSum; 
-        h += `<td style="background:#bdc3c7; color:#2c3e50;">${subRowSum.toFixed(1)}</td></tr>`;
+        h += `<td style="background:#6b7273; color:#2c3e50;">${subRowSum.toFixed(1)}</td></tr>`;
     });
 
     // --- 4. PIED DE TABLEAU (TOTAL GÉNÉRAL ÉTABLISSEMENT) ---
@@ -1052,19 +1109,19 @@ function renderGlobalGrid() {
           <td style="text-align:right; padding-right:10px;">TOTAL GÉNÉRAL</td>`;
     
     subjectsDiv.forEach(s => h += `<td>${colTotals[s] > 0 ? colTotals[s].toFixed(1) : '-'}</td>`);
-    subjectsLevel.forEach(s => h += `<td style="color:#e67e22;">${colTotals[s] > 0 ? colTotals[s].toFixed(1) : '-'}</td>`);
+    subjectsLevel.forEach(s => h += `<td style="color:#a3520f;">${colTotals[s] > 0 ? colTotals[s].toFixed(1) : '-'}</td>`);
     
     // Affichage forcé des matières au forfait Établissement
     subjectsEtab.forEach(s => {
         let val = parseFloat(DATA.subjectMeta[s].etab || 0);
         grandTotalTotalEtab += val;
-        h += `<td style="color:#1abc9c; font-size:1rem;">${val > 0 ? val.toFixed(1) : '0.0'}</td>`;
+        h += `<td style="color:#0e6e5b; font-size:1rem;">${val > 0 ? val.toFixed(1) : '0.0'}</td>`;
     });
     
-    h += `<td style="background:#f39c12; color:white; font-size:1rem;">${totalDecharges > 0 ? totalDecharges.toFixed(1) : '-'}</td>`;
+    h += `<td style="background:#8a5a00; color:white; font-size:1rem;">${totalDecharges > 0 ? totalDecharges.toFixed(1) : '-'}</td>`;
     grandTotalTotalEtab += totalDecharges;
 
-    h += `<td style="background:#16a085; color:white; font-size:1.2rem;">${grandTotalTotalEtab.toFixed(1)}</td></tr>`;
+    h += `<td style="background:#0e6e5b; color:white; font-size:1.2rem;">${grandTotalTotalEtab.toFixed(1)}</td></tr>`;
 
     cont.innerHTML = h + '</tbody></table></div>';
 }
@@ -1154,7 +1211,7 @@ function renderSubjectsConfig() {
         sortedSubjects.forEach(parentName => {
             if (parentName !== s) {
                 const isSelected = m.parent === parentName ? 'selected' : '';
-                parentOptions += `<option value="${parentName}" ${isSelected}>${parentName}</option>`;
+                parentOptions += `<option value="${escHtml(parentName)}" ${escHtml(isSelected)}>${escHtml(parentName)}</option>`;
             }
         });
 
@@ -1164,15 +1221,15 @@ function renderSubjectsConfig() {
         
         // Style du bouton : Gris si 0, Bleu si des liens existent
         const btnStyle = linkCount > 0 
-            ? "background:#3498db; color:white; border:1px solid #2980b9;" 
-            : "background:white; color:#7f8c8d; border:1px solid #bdc3c7;";
+            ? "background:#1f5f9a; color:white; border:1px solid #1f5f9a;" 
+            : "background:white; color:#4f5b5c; border:1px solid #6b7273;";
             
         const linkedBtn = `
             <button class="btn btn-sm" 
-                    style="${btnStyle} width:100%; display:flex; justify-content:center; align-items:center; gap:5px;"
-                    onclick="openLinkedSubjectsModal('${safeS}')">
+                    style="${escHtml(btnStyle)} width:100%; display:flex; justify-content:center; align-items:center; gap:5px;"
+                    onclick="openLinkedSubjectsModal(${jsArg(s)})">
                 <span>🔗 Gérer</span>
-                <span style="background:rgba(0,0,0,0.2); padding:1px 6px; border-radius:10px; font-size:0.75rem;">${linkCount}</span>
+                <span style="background:rgba(0,0,0,0.2); padding:1px 6px; border-radius:10px; font-size:0.75rem;">${escHtml(linkCount)}</span>
             </button>
         `;
 
@@ -1183,7 +1240,7 @@ function renderSubjectsConfig() {
             DATA.structure.forEach(lvl => {
                 const isChecked = m.levels && m.levels.includes(lvl.level);
                 const safeLvl = lvl.level.replace(/'/g, "\\'");
-                paramHtml += `<label class="lvl-check-item"><input type="checkbox" ${isChecked?'checked':''} onchange="toggleSubLevel('${safeS}','${safeLvl}')">${lvl.level}</label>`;
+                paramHtml += `<label class="lvl-check-item"><input type="checkbox" ${isChecked?'checked':''} onchange="toggleSubLevel(${jsArg(s)},${jsArg(lvl.level)})">${escHtml(lvl.level)}</label>`;
             });
             paramHtml += `</div>`;
         } else if (m.mode === 'level') {
@@ -1191,29 +1248,29 @@ function renderSubjectsConfig() {
             DATA.structure.forEach(lvl => {
                 const val = m.volLevel ? (m.volLevel[lvl.level] || 0) : 0;
                 const safeLvl = lvl.level.replace(/'/g, "\\'");
-                paramHtml += `<div class="lvl-input-item" style="background:#fff; border:1px solid #ddd; padding:2px 6px; border-radius:4px;"><span style="font-size:0.8rem; font-weight:bold;">${lvl.level}:</span><input type="number" step="0.5" value="${val}" style="width:50px !important; text-align:center; height:24px;" onchange="updSubVolLevel('${safeS}','${safeLvl}',this.value)"></div>`;
+                paramHtml += `<div class="lvl-input-item" style="background:#fff; border:1px solid #ddd; padding:2px 6px; border-radius:4px;"><span style="font-size:0.8rem; font-weight:bold;">${escHtml(lvl.level)}:</span><input type="number" step="0.5" value="${escHtml(val)}" style="width:50px !important; text-align:center; height:24px;" onchange="updSubVolLevel(${jsArg(s)},${jsArg(lvl.level)},this.value)"></div>`;
             });
             paramHtml += `</div>`;
         } else if (m.mode === 'etab') {
-             paramHtml = `<div class="lvl-input-item"><span style="font-weight:bold; color:#16a085;">Forfait :</span><input type="number" step="0.5" value="${m.etab||0}" style="width:80px !important; text-align:center; font-weight:bold; color:#16a085; border:2px solid #1abc9c; margin-left: 10px;" onchange="updSubEtab('${safeS}',this.value)"></div>`;
+             paramHtml = `<div class="lvl-input-item"><span style="font-weight:bold; color:#0e6e5b;">Forfait :</span><input type="number" step="0.5" value="${escHtml(m.etab||0)}" style="width:80px !important; text-align:center; font-weight:bold; color:#0e6e5b; border:2px solid #0e6e5b; margin-left: 10px;" onchange="updSubEtab(${jsArg(s)},this.value)"></div>`;
         }
 
         t.innerHTML += `<tr>
-            <td style="width:80px;"><input type="text" value="${m.code||''}" placeholder="Code" style="font-family:monospace; text-align:center;" onchange="updateSubjectMeta('${safeS}','code',this.value)"></td>
-            <td><input type="text" value="${s}" style="font-weight:bold;" onchange="renameSubject('${safeS}',this.value)"></td>
-            <td style="width:180px;"><select style="font-size:0.9rem;" onchange="updateSubjectMeta('${safeS}','parent',this.value)">${parentOptions}</select></td>
+            <td style="width:80px;"><input type="text" value="${escHtml(m.code||'')}" placeholder="Code" style="font-family:monospace; text-align:center;" onchange="updateSubjectMeta(${jsArg(s)},'code',this.value)"></td>
+            <td><input type="text" value="${escHtml(s)}" style="font-weight:bold;" onchange="renameSubject(${jsArg(s)},this.value)"></td>
+            <td style="width:180px;"><select style="font-size:0.9rem;" onchange="updateSubjectMeta(${jsArg(s)},'parent',this.value)">${parentOptions}</select></td>
             
             <td style="width:140px; text-align:center;">${linkedBtn}</td>
 
             <td style="width:160px;">
-                <select onchange="updateSubjectMeta('${safeS}','mode',this.value)">
+                <select onchange="updateSubjectMeta(${jsArg(s)},'mode',this.value)">
                     <option value="div" ${m.mode==='div'?'selected':''}>Division</option>
                     <option value="level" ${m.mode==='level'?'selected':''}>Niveau</option>
                     <option value="etab" ${m.mode==='etab'?'selected':''}>Établissement</option>
                 </select>
             </td>
             <td style="text-align:left;">${paramHtml}</td>
-            <td style="width:50px;"><button class="btn btn-danger btn-sm" onclick="delSubject('${safeS}')">×</button></td>
+            <td style="width:50px;"><button class="btn btn-danger btn-sm" onclick="delSubject(${jsArg(s)})">×</button></td>
         </tr>`; 
     }); 
 }
@@ -1557,12 +1614,12 @@ function renderRHDisc() {
             const soldePole = poleApp - poleBes;
             
             tBody.innerHTML += `<tr class="row-header">
-                <td style="text-align:left; padding-left:10px;">📦 PÔLE ${r.toUpperCase()}</td>
+                <td style="text-align:left; padding-left:10px;">📦 PÔLE ${escHtml(r.toUpperCase())}</td>
                 <td style="color:#f1c40f;">${poleBes.toFixed(1)}</td>
                 <td style="color:#81d4fa;">${poleApp.toFixed(1)}</td>
                 <td>${poleHP.toFixed(1)}</td>
                 <td>${poleHSA.toFixed(1)}</td>
-                <td style="background:${soldePole>=0?'#27ae60':'#c0392b'}; color:white;">${soldePole.toFixed(1)}</td>
+                <td style="background:${soldePole>=0?'#1f7a45':'#a1281c'}; color:white;">${soldePole.toFixed(1)}</td>
             </tr>`;
 
             renderSubjectRow(r, rStats, true, `↳ ${r}`, safeR);
@@ -1580,8 +1637,8 @@ function renderRHDisc() {
         if(stats.bes === 0 && stats.app === 0) return;
 
         let rowClass = isChild ? 'row-sub-master' : 'row-master';
-        let styleBes = isChild ? 'background:#fcf3cf; color:#d35400;' : 'background:#fdf2e9; color:#d35400;';
-        let styleApp = isChild ? 'background:#d6eaf8; color:#2980b9;' : 'background:#ebf5fb; color:#2980b9;';
+        let styleBes = isChild ? 'background:#fcf3cf; color:#a3420b;' : 'background:#fdf2e9; color:#a3420b;';
+        let styleApp = isChild ? 'background:#d6eaf8; color:#1f5f9a;' : 'background:#ebf5fb; color:#1f5f9a;';
         
         if (isHeader) {
             rowClass = 'row-header';
@@ -1589,17 +1646,17 @@ function renderRHDisc() {
             styleApp = 'color:#81d4fa;'; 
         }
 
-        const addBtn = `<button class="btn-add-subject-teacher" onclick="addTeacherToSubject('${safeName}')" style="${isHeader ? 'border:1px solid white;' : ''}">+</button>`;
+        const addBtn = `<button class="btn-add-subject-teacher" onclick="addTeacherToSubject(${jsArg(name)})" style="${isHeader ? 'border:1px solid white;' : ''}">+</button>`;
         const solde = stats.app - stats.bes;
         const paddingName = isChild ? 'padding-left:20px;' : '';
 
-        tBody.innerHTML += `<tr class="${rowClass}">
-            <td style="text-align:left; display:flex; align-items:center; ${paddingName}">${displayName} ${addBtn}</td>
-            <td style="${styleBes}">${stats.bes.toFixed(1)}</td>
-            <td style="${styleApp}">${stats.app.toFixed(1)}</td>
+        tBody.innerHTML += `<tr class="${escHtml(rowClass)}">
+            <td style="text-align:left; display:flex; align-items:center; ${escHtml(paddingName)}">${escHtml(displayName)} ${addBtn}</td>
+            <td style="${escHtml(styleBes)}">${stats.bes.toFixed(1)}</td>
+            <td style="${escHtml(styleApp)}">${stats.app.toFixed(1)}</td>
             <td><small>${stats.hp.toFixed(1)}</small></td>
             <td><small>${stats.hsa.toFixed(1)}</small></td>
-            <td style="color:${solde>=0 ? (isHeader?'#2ecc71':'green') : (isHeader?'#e74c3c':'red')}">${solde.toFixed(1)}</td>
+            <td style="color:${solde>=0 ? (isHeader?'#1f7a45':'#1f7a45') : (isHeader?'#b3261e':'#b3261e')}">${solde.toFixed(1)}</td>
         </tr>`;
 
         stats.profs.forEach(p => {
@@ -1608,49 +1665,49 @@ function renderRHDisc() {
             const alloc = getTeacherAllocationInSubject(p, p.idx, name);
             
             if(p.bmp > 0) {
-                detailsTxt += `<div onclick="setBMP(${p.idx})" title="Modifier le volume du BMP" style="cursor:pointer; background:#ebf5fb; border:1px solid #aed6f1; color:#2c3e50; font-size:0.75rem; font-weight:bold; margin-top:2px; padding:2px 5px; border-radius:4px; display:inline-flex; align-items:center; gap:5px;">
-                   <span>★ BMP : ${p.bmp}h</span> <span>✏️</span>
+                detailsTxt += `<div onclick="setBMP(${escHtml(p.idx)})" title="Modifier le volume du BMP" style="cursor:pointer; background:#ebf5fb; border:1px solid #aed6f1; color:#2c3e50; font-size:0.75rem; font-weight:bold; margin-top:2px; padding:2px 5px; border-radius:4px; display:inline-flex; align-items:center; gap:5px;">
+                   <span>★ BMP : ${escHtml(p.bmp)}h</span> <span>✏️</span>
                 </div><br>`;
             }
             
             if(p.csd > 0) {
-                detailsTxt += `<div onclick="setCSD(${p.idx})" title="Modifier le volume CSD" style="cursor:pointer; background:#fdf2e9; border:1px solid #fad7a0; color:#e67e22; font-size:0.75rem; font-weight:bold; margin-top:2px; padding:2px 5px; border-radius:4px; display:inline-flex; align-items:center; gap:5px;">
-                   <span>(Dont ${p.csd}h CSD${p.csd_sub ? ' → ' + p.csd_sub : ' ext.'})</span> <span>✏️</span>
+                detailsTxt += `<div onclick="setCSD(${escHtml(p.idx)})" title="Modifier le volume CSD" style="cursor:pointer; background:#fdf2e9; border:1px solid #fad7a0; color:#a3520f; font-size:0.75rem; font-weight:bold; margin-top:2px; padding:2px 5px; border-radius:4px; display:inline-flex; align-items:center; gap:5px;">
+                   <span>(Dont ${escHtml(p.csd)}h CSD${escHtml(p.csd_sub ? ' → ' + p.csd_sub : ' ext.')})</span> <span>✏️</span>
                 </div><br>`;
             }
 
-            if(p.decharge > 0) detailsTxt += `<span style="color:#8e44ad; font-size:0.7rem; display:block; margin-top:2px;">(Dont ${p.decharge}h DGH)</span>`;
-            if(p.dech_ext > 0) detailsTxt += `<span style="color:#27ae60; font-size:0.7rem; display:block; margin-top:2px;">(Dont ${p.dech_ext}h Rect.)</span>`;
+            if(p.decharge > 0) detailsTxt += `<span style="color:#6c2f86; font-size:0.7rem; display:block; margin-top:2px;">(Dont ${escHtml(p.decharge)}h DGH)</span>`;
+            if(p.dech_ext > 0) detailsTxt += `<span style="color:#1f7a45; font-size:0.7rem; display:block; margin-top:2px;">(Dont ${escHtml(p.dech_ext)}h Rect.)</span>`;
 
             const paddingProf = isChild ? 'padding-left:50px;' : 'padding-left:30px;';
 
             const btnBmp = (p.bmp > 0) 
                 ? '' 
-                : `<button onclick="setBMP(${p.idx})" style="cursor:pointer; background:#34495e; color:white; border:none; border-radius:3px; padding:1px 5px; font-size:0.65rem; margin-left:5px;" title="Définir BMP">BMP ?</button>`;
+                : `<button onclick="setBMP(${escHtml(p.idx)})" style="cursor:pointer; background:#34495e; color:white; border:none; border-radius:3px; padding:1px 5px; font-size:0.65rem; margin-left:5px;" title="Définir BMP">BMP ?</button>`;
 
             const btnCsd = (p.csd > 0) 
                 ? '' 
-                : `<button onclick="setCSD(${p.idx})" style="cursor:pointer; background:#17a2b8; color:white; border:none; border-radius:3px; padding:1px 5px; font-size:0.65rem; margin-left:5px;" title="Définir CSD">CSD ?</button>`;
+                : `<button onclick="setCSD(${escHtml(p.idx)})" style="cursor:pointer; background:#0d6f80; color:white; border:none; border-radius:3px; padding:1px 5px; font-size:0.65rem; margin-left:5px;" title="Définir CSD">CSD ?</button>`;
 
-            let nameHTML = `<input type="text" value="${p.name}" onchange="updT(${p.idx},'name',this.value)" style="border:none; border-bottom:1px dashed #bdc3c7; background:transparent; width:140px; color:#2c3e50; font-weight:500;" placeholder="Nom">`;
+            let nameHTML = `<input type="text" value="${escHtml(p.name)}" onchange="updT(${escHtml(p.idx)},'name',this.value)" style="border:none; border-bottom:1px dashed #6b7273; background:transparent; width:140px; color:#2c3e50; font-weight:500;" placeholder="Nom">`;
             if (!isPrimary) {
-                nameHTML = `<span style="font-weight:600; color:#2980b9;">${p.name}</span> <span style="font-size:0.7rem; background:#ebf5fb; color:#2980b9; padding:1px 4px; border-radius:3px; margin-left:5px;">Interne</span>`;
+                nameHTML = `<span style="font-weight:600; color:#1f5f9a;">${escHtml(p.name)}</span> <span style="font-size:0.7rem; background:#ebf5fb; color:#1f5f9a; padding:1px 4px; border-radius:3px; margin-left:5px;">Interne</span>`;
             }
             
-            let hpInput = `<input type="number" class="input-inline" value="${p.ors}" step="0.5" onchange="updT(${p.idx},'ors',this.value)">`;
-            let hsaInput = `<input type="number" class="input-inline" value="${p.hsa}" step="0.5" onchange="updT(${p.idx},'hsa',this.value)">`;
+            let hpInput = `<input type="number" class="input-inline" value="${escHtml(p.ors)}" step="0.5" onchange="updT(${escHtml(p.idx)},'ors',this.value)">`;
+            let hsaInput = `<input type="number" class="input-inline" value="${escHtml(p.hsa)}" step="0.5" onchange="updT(${escHtml(p.idx)},'hsa',this.value)">`;
             
             if (!isPrimary) {
-                hpInput = `<span style="font-weight:bold; color:#2c3e50;">${alloc.hp.toFixed(1)}</span> <span style="font-size:0.65rem; color:#7f8c8d;">(HP)</span>`;
-                hsaInput = `<span style="font-weight:bold; color:#2c3e50;">${alloc.hsa.toFixed(1)}</span> <span style="font-size:0.65rem; color:#7f8c8d;">(HSA)</span>`;
+                hpInput = `<span style="font-weight:bold; color:#2c3e50;">${alloc.hp.toFixed(1)}</span> <span style="font-size:0.65rem; color:#4f5b5c;">(HP)</span>`;
+                hsaInput = `<span style="font-weight:bold; color:#2c3e50;">${alloc.hsa.toFixed(1)}</span> <span style="font-size:0.65rem; color:#4f5b5c;">(HSA)</span>`;
             }
 
             tBody.innerHTML += `<tr class="row-detail">
-                <td style="${paddingProf} text-align:left; display:flex; align-items:center;">
-                    <span style="color:#bdc3c7; margin-right:5px;">↳</span>
+                <td style="${escHtml(paddingProf)} text-align:left; display:flex; align-items:center;">
+                    <span style="color:#6b7273; margin-right:5px;">↳</span>
                     ${nameHTML}
                     ${isPrimary ? btnBmp + " " + btnCsd : ""}
-                    <span style="font-size:0.75rem; color:#999; margin-left:5px;">(${p.status})</span>
+                    <span style="font-size:0.75rem; color:#5f6b6c; margin-left:5px;">(${escHtml(p.status)})</span>
                 </td>
                 <td colspan="2"></td>
                 <td>
@@ -1658,7 +1715,7 @@ function renderRHDisc() {
                     <div style="display:flex; flex-direction:column; align-items:center;">${isPrimary ? detailsTxt : ""}</div>
                 </td>
                 <td>${hsaInput}</td>
-                <td style="font-weight:bold; color:#7f8c8d;">${alloc.total.toFixed(1)}</td>
+                <td style="font-weight:bold; color:#4f5b5c;">${alloc.total.toFixed(1)}</td>
             </tr>`;
         });
     }
@@ -1794,8 +1851,8 @@ function showEdsIdentificationModal() {
         <div style="flex:1; overflow-y:auto; border:1px solid #eee; border-radius:8px; padding:10px; margin-bottom:20px;" id="eds-check-list">
             </div>
         <div style="display:flex; justify-content:flex-end; gap:10px;">
-            <button id="btn-skip-eds" style="padding:10px 20px; background:#bdc3c7; border:none; border-radius:6px; cursor:pointer; font-weight:bold; color:white;">Passer (Tout garder)</button>
-            <button id="btn-save-eds" style="padding:10px 20px; background:#27ae60; border:none; border-radius:6px; cursor:pointer; font-weight:bold; color:white;">Valider & Masquer</button>
+            <button id="btn-skip-eds" style="padding:10px 20px; background:#6b7273; border:none; border-radius:6px; cursor:pointer; font-weight:bold; color:white;">Passer (Tout garder)</button>
+            <button id="btn-save-eds" style="padding:10px 20px; background:#1f7a45; border:none; border-radius:6px; cursor:pointer; font-weight:bold; color:white;">Valider & Masquer</button>
         </div>
     `;
 
@@ -1804,7 +1861,7 @@ function showEdsIdentificationModal() {
     const sortedSubjects = DATA.subjects.slice().sort(); // Tri alphabétique
 
     let htmlTable = `<table style="width:100%; border-collapse:collapse;">
-        <tr style="background:#f8f9fa; text-align:left; color:#7f8c8d;">
+        <tr style="background:#f8f9fa; text-align:left; color:#4f5b5c;">
             <th style="padding:8px;">Matière</th>
             <th style="padding:8px; text-align:center;">Masquer en 1ère ?</th>
             <th style="padding:8px; text-align:center;">Masquer en Term ?</th>
@@ -1820,14 +1877,14 @@ function showEdsIdentificationModal() {
 
         htmlTable += `
             <tr style="border-bottom:1px solid #eee;">
-                <td style="padding:8px; font-weight:500;">${sub}</td>
+                <td style="padding:8px; font-weight:500;">${escHtml(sub)}</td>
                 <td style="padding:8px; text-align:center;">
-                    <input type="checkbox" class="chk-prem" data-sub="${sub}" 
+                    <input type="checkbox" class="chk-prem" data-sub="${escHtml(sub)}" 
                            ${(isLikelyEds && hasPrem) ? 'checked' : ''} 
                            style="transform:scale(1.3); cursor:pointer;">
                 </td>
                 <td style="padding:8px; text-align:center;">
-                    <input type="checkbox" class="chk-term" data-sub="${sub}" 
+                    <input type="checkbox" class="chk-term" data-sub="${escHtml(sub)}" 
                            ${(isLikelyEds && hasTerm) ? 'checked' : ''} 
                            style="transform:scale(1.3); cursor:pointer;">
                 </td>
@@ -2000,48 +2057,48 @@ function renderRH() {
         if (p.bmp === undefined) p.bmp = 0; 
 
         let metaCode = DATA.subjectMeta[p.subject]?.code || "";
-        let codeHtml = showRhCodes ? `<td class="col-code">${metaCode}</td>` : '';
+        let codeHtml = showRhCodes ? `<td class="col-code">${escHtml(metaCode)}</td>` : '';
         
         let infoDisplay = ``;
         let rowStyle = ``;
         
         // Gestion des affichages conditionnels (Couleurs de lignes)
         if (p.bmp > 0) {
-            infoDisplay += `<div style="font-size:0.7rem; color:#2c3e50; font-weight:bold;">★ BMP/CSR : ${p.bmp}h</div>`;
+            infoDisplay += `<div style="font-size:0.7rem; color:#2c3e50; font-weight:bold;">★ BMP/CSR : ${escHtml(p.bmp)}h</div>`;
             rowStyle = `background: linear-gradient(90deg, #fff 0%, #ebf5fb 100%);`; 
         }
         if (p.csd > 0) {
-            infoDisplay += `<div style="font-size:0.7rem; color:#17a2b8; font-weight:bold;">- ${p.csd}h CSD${p.csd_sub ? ' → ' + p.csd_sub : ' (ext.)'}</div>`;
+            infoDisplay += `<div style="font-size:0.7rem; color:#0d6f80; font-weight:bold;">- ${escHtml(p.csd)}h CSD${escHtml(p.csd_sub ? ' → ' + p.csd_sub : ' (ext.)')}</div>`;
             if(!rowStyle) rowStyle = `background: linear-gradient(90deg, #fff 0%, #eefbfd 100%);`; 
         }
         if (p.decharge > 0) {
-            infoDisplay += `<div style="font-size:0.7rem; color:#e67e22; font-weight:bold;">- ${p.decharge}h DGH</div>`;
+            infoDisplay += `<div style="font-size:0.7rem; color:#a3520f; font-weight:bold;">- ${escHtml(p.decharge)}h DGH</div>`;
             if(!rowStyle) rowStyle = `background: linear-gradient(90deg, #fff 0%, #fffcf5 100%);`; 
         }
         if (p.dech_ext > 0) {
-            infoDisplay += `<div style="font-size:0.7rem; color:#27ae60; font-weight:bold;">- ${p.dech_ext}h Rect.</div>`;
+            infoDisplay += `<div style="font-size:0.7rem; color:#1f7a45; font-weight:bold;">- ${escHtml(p.dech_ext)}h Rect.</div>`;
             if(!rowStyle) rowStyle = `background: linear-gradient(90deg, #fff 0%, #eafaf1 100%);`; 
         }
 
         const btnStyle = "padding:2px 5px; margin:0; font-size:0.7rem;";
         
         // Boutons d'action (utilisent 'i', l'index original)
-        const bmpBtn = `<button class="btn btn-sm" style="background:#34495e; color:white; ${btnStyle}" onclick="setBMP(${i})" title="Définir comme BMP">BMP</button>`;
-        const csdBtn = `<button class="btn btn-sm" style="background:#17a2b8; color:white; ${btnStyle}" onclick="setCSD(${i})" title="CSD">CSD</button>`;
-        const dechBtn = `<button class="btn btn-sm" style="background:#9b59b6; color:white; ${btnStyle}" onclick="openDechargeMenu(${i})" title="Décharge">Déch.</button>`;
+        const bmpBtn = `<button class="btn btn-sm" style="background:#34495e; color:white; ${escHtml(btnStyle)}" onclick="setBMP(${escHtml(i)})" title="Définir comme BMP">BMP</button>`;
+        const csdBtn = `<button class="btn btn-sm" style="background:#0d6f80; color:white; ${escHtml(btnStyle)}" onclick="setCSD(${escHtml(i)})" title="CSD">CSD</button>`;
+        const dechBtn = `<button class="btn btn-sm" style="background:#6c2f86; color:white; ${escHtml(btnStyle)}" onclick="openDechargeMenu(${escHtml(i)})" title="Décharge">Déch.</button>`;
         
         const children = DATA.subjects.filter(s => DATA.subjectMeta[s].parent === p.subject);
         let splitBtn = '';
         if (children.length > 0) {
-            splitBtn = `<button class="btn btn-warning btn-sm" style="${btnStyle}" onclick="splitTeacher(${i})" title="Ventiler">✂️</button>`;
+            splitBtn = `<button class="btn btn-warning btn-sm" style="${escHtml(btnStyle)}" onclick="splitTeacher(${escHtml(i)})" title="Ventiler">✂️</button>`;
         }
 
-        t.innerHTML += `<tr style="${rowStyle}">
-            <td style="vertical-align:middle;"><input type="text" value="${p.name}" onchange="updT(${i},'name',this.value)"></td>
+        t.innerHTML += `<tr style="${escHtml(rowStyle)}">
+            <td style="vertical-align:middle;"><input type="text" value="${escHtml(p.name)}" onchange="updT(${escHtml(i)},'name',this.value)"></td>
             ${codeHtml}
-            <td style="vertical-align:middle;"><select onchange="updT(${i},'subject',this.value)">${DATA.subjects.map(s => `<option ${s === p.subject ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
+            <td style="vertical-align:middle;"><select onchange="updT(${escHtml(i)},'subject',this.value)">${DATA.subjects.map(s => `<option ${s === p.subject ? 'selected' : ''}>${escHtml(s)}</option>`).join('')}</select></td>
             <td style="vertical-align:middle;">
-                <select onchange="updT(${i},'status',this.value)">
+                <select onchange="updT(${escHtml(i)},'status',this.value)">
                     <option>Certifié</option>
                     <option ${p.status == 'Agrégé' ? 'selected' : ''}>Agrégé</option>
                     <option ${p.status == 'BMP/CSR' ? 'selected' : ''}>BMP/CSR</option>
@@ -2051,19 +2108,19 @@ function renderRH() {
             
             <td style="vertical-align:middle;">
                 <div style="display:flex; flex-direction:column; align-items:center;">
-                    <input type="number" value="${p.ors}" step="0.5" style="width:60px; text-align:center;" onchange="updT(${i},'ors',this.value)">
+                    <input type="number" value="${escHtml(p.ors)}" step="0.5" style="width:60px; text-align:center;" onchange="updT(${escHtml(i)},'ors',this.value)">
                     ${infoDisplay}
                 </div>
             </td>
             
-            <td style="vertical-align:middle;"><input type="number" value="${p.hsa}" step="0.5" style="width:60px" onchange="updT(${i},'hsa',this.value)"></td>
+            <td style="vertical-align:middle;"><input type="number" value="${escHtml(p.hsa)}" step="0.5" style="width:60px" onchange="updT(${escHtml(i)},'hsa',this.value)"></td>
             
             <td style="vertical-align:middle; font-weight:bold; color:var(--weight);">${getTeacherWeighting(i).toFixed(1)} h</td>
             
-            <td style="vertical-align:middle;"><input type="number" value="${p.pacte || 0}" min="0" step="1" style="width:50px" onchange="updT(${i},'pacte',parseInt(this.value)||0)"></td>
+            <td style="vertical-align:middle;"><input type="number" value="${escHtml(p.pacte || 0)}" min="0" step="1" style="width:50px" onchange="updT(${escHtml(i)},'pacte',parseInt(this.value)||0)"></td>
             
             <td style="vertical-align:middle;">
-                ${(() => {
+                ${escHtml((() => {
                     const expected = p.ors + p.hsa - p.csd - p.decharge - p.dech_ext;
                     const pond = getTeacherWeighting(i);
                     const assigned = getGlobalTeacherService(i) + pond;
@@ -2078,14 +2135,14 @@ function renderRH() {
                         alertRH += `<div style="color:var(--danger); font-size:0.7rem;">⚠️ Max 2 HSA réglementaires</div>`;
                     }
                     return `<div><strong>${assigned.toFixed(1)}h</strong> <span style="font-size:0.75rem; color:var(--text-muted);">/ ${expected.toFixed(1)}h</span></div>${alertRH}`;
-                })()}
+                })())}
             </td>
             
             <td style="vertical-align:middle; width:220px;">
                 <div style="display:flex; justify-content:center; align-items:center; gap:4px; flex-wrap:wrap;">
                     ${splitBtn} ${bmpBtn} ${dechBtn} ${csdBtn}
-                    <button class="btn btn-sm" style="background:#8e44ad; color:white; ${btnStyle}" onclick="exportTeacherServicePDF(${i})" title="Fiche Service PDF">📄 PDF</button>
-                    <button class="btn btn-danger btn-sm" style="${btnStyle}" onclick="delT(${i})">X</button>
+                    <button class="btn btn-sm" style="background:#6c2f86; color:white; ${escHtml(btnStyle)}" onclick="exportTeacherServicePDF(${escHtml(i)})" title="Fiche Service PDF">📄 PDF</button>
+                    <button class="btn btn-danger btn-sm" style="${escHtml(btnStyle)}" onclick="delT(${escHtml(i)})">X</button>
                 </div>
             </td>
         </tr>`; 
@@ -2210,10 +2267,10 @@ function splitTeacher(idx) {
     
     // 2. Remplir les infos du Pop-up
     document.getElementById('split-info').innerHTML = `
-        Professeur : ${teacher.name}<br>
-        Discipline : ${teacher.subject}<br>
+        Professeur : ${escHtml(teacher.name)}<br>
+        Discipline : ${escHtml(teacher.subject)}<br>
         <span style="display:block; margin-top:5px; border-top:1px solid #a2d9ce; padding-top:5px;">
-        Disponible sur cette ligne : <strong>${teacher.ors} h</strong>
+        Disponible sur cette ligne : <strong>${escHtml(teacher.ors)} h</strong>
         </span>
     `;
 
@@ -2224,8 +2281,8 @@ function splitTeacher(idx) {
     children.forEach(child => {
         container.innerHTML += `
             <div class="split-row">
-                <label>${child}</label>
-                <input type="number" id="split-val-${child}" placeholder="0" min="0" max="${teacher.ors}" step="0.5">
+                <label>${escHtml(child)}</label>
+                <input type="number" id="split-val-${escHtml(child)}" placeholder="0" min="0" max="${escHtml(teacher.ors)}" step="0.5">
             </div>
         `;
     });
@@ -2507,29 +2564,29 @@ function calculateRecap() {
         if (isPole) rowClass = "row-header"; 
         else if (!isChild && !isPole) rowClass = "row-header"; 
         else if (isChild) { bgStyle = "background:#f9f9f9;"; nameStyle += " padding-left:20px;"; }
-        else if (!isCounted) bgStyle = "background:#f4f6f6; color:#95a5a6; font-style:italic;";
+        else if (!isCounted) bgStyle = "background:#f4f6f6; color:#5f6b6c; font-style:italic;";
 
-        const badge = (!isPole && !isCounted && rowClass !== "row-header") ? '<span style="font-size:0.7rem; background:#95a5a6; color:white; padding:1px 4px; border-radius:3px; margin-left:5px;">HORS DHG</span>' : '';
+        const badge = (!isPole && !isCounted && rowClass !== "row-header") ? '<span style="font-size:0.7rem; background:#5f6b6c; color:white; padding:1px 4px; border-radius:3px; margin-left:5px;">HORS DHG</span>' : '';
         const isHeader = (rowClass === "row-header");
 
         const autoTags = autoComments[s] || [];
         let autoHTML = "";
-        const alertColor = isHeader ? '#ffca28' : '#d35400'; 
+        const alertColor = isHeader ? '#ffca28' : '#a3420b'; 
 
         if (autoTags.length > 0 && !isPole) {
-            autoHTML = `<div style="margin-bottom:4px; font-size:0.75rem; color:${alertColor}; font-weight:bold;">${autoTags.join(' / ')}</div>`;
+            autoHTML = `<div style="margin-bottom:4px; font-size:0.75rem; color:${escHtml(alertColor)}; font-weight:bold;">${escHtml(autoTags.join(' / '))}</div>`;
         }
 
         return {
-            html: `<tr class="${rowClass}" style="${bgStyle}">
-                <td style="${nameStyle}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${label} ${badge}</td>
-                <td style="font-weight:bold; ${isHeader?'color:#f1c40f;':'color:#c0392b;'}">${totalNeed.toFixed(1)}</td>
-                <td style="font-weight:bold; ${isHeader?'color:#81d4fa;':'color:#16a085;'}">${apport.toFixed(1)}</td>
+            html: `<tr class="${escHtml(rowClass)}" style="${escHtml(bgStyle)}">
+                <td style="${escHtml(nameStyle)}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(label)} ${badge}</td>
+                <td style="font-weight:bold; ${isHeader?'color:#f1c40f;':'color:#a1281c;'}">${totalNeed.toFixed(1)}</td>
+                <td style="font-weight:bold; ${isHeader?'color:#81d4fa;':'color:#0e6e5b;'}">${apport.toFixed(1)}</td>
                 <td>${hpOnly.toFixed(1)}</td> 
                 <td>${stats.hsa.toFixed(1)}</td>
-                <td style="font-weight:bold; color:${ecart>=0?(isHeader?'#2ecc71':'green'):(isHeader?'#e74c3c':'red')};">${ecart.toFixed(1)}</td>
+                <td style="font-weight:bold; color:${ecart>=0?(isHeader?'#1f7a45':'#1f7a45'):(isHeader?'#b3261e':'#b3261e')};">${ecart.toFixed(1)}</td>
                 <td style="padding:4px; vertical-align:middle;">
-                    ${!isPole ? `${autoHTML}<input class="input-comment" value="${comm}" onchange="updComment('${safeS}',this.value)" style="width:100%; box-sizing:border-box; border:1px solid ${isHeader?'#78909c':'#ccc'}; padding:4px; color:black;" placeholder="Autre commentaire...">` : ''}
+                    ${!isPole ? `${autoHTML}<input class="input-comment" value="${escHtml(comm)}" onchange="updComment(${jsArg(s)},this.value)" style="width:100%; box-sizing:border-box; border:1px solid ${isHeader?'#78909c':'#ccc'}; padding:4px; color:black;" placeholder="Autre commentaire...">` : ''}
                 </td>
             </tr>`,
             data: { need: totalNeed, apport: apport, hsa: stats.hsa, counted: isCounted }
@@ -2544,7 +2601,7 @@ function calculateRecap() {
             <td style="color:#81d4fa;">-</td>
             <td>-</td>
             <td>-</td>
-            <td style="color:#e74c3c;">-${totalHeuresEDS.toFixed(1)}</td>
+            <td style="color:#b3261e;">-${totalHeuresEDS.toFixed(1)}</td>
             <td style="font-size:0.8rem; font-style:italic;">Besoin global à couvrir par les matières ci-dessous</td>
         </tr>`;
     }
@@ -2573,12 +2630,12 @@ function calculateRecap() {
             const poleHPOnly = poleApport - poleHSA;
             if (rowsToRender.length > 0) {
                 t.innerHTML += `<tr class="row-header">
-                    <td style="text-align:left; font-weight:bold;">📦 PÔLE ${r.toUpperCase()}</td>
+                    <td style="text-align:left; font-weight:bold;">📦 PÔLE ${escHtml(r.toUpperCase())}</td>
                     <td style="font-weight:bold; color:#f1c40f;">${poleNeed.toFixed(1)}</td>
                     <td style="font-weight:bold; color:#81d4fa;">${poleApport.toFixed(1)}</td>
                     <td>${poleHPOnly.toFixed(1)}</td>
                     <td>${poleHSA.toFixed(1)}</td>
-                    <td style="font-weight:bold; background:${poleEcart>=0?'#27ae60':'#c0392b'}; color:white;">${poleEcart.toFixed(1)}</td>
+                    <td style="font-weight:bold; background:${poleEcart>=0?'#1f7a45':'#a1281c'}; color:white;">${poleEcart.toFixed(1)}</td>
                     <td></td>
                 </tr>`;
                 rowsToRender.forEach(html => t.innerHTML += html);
@@ -2598,11 +2655,11 @@ function calculateRecap() {
     if(totalEl) {
         totalEl.innerHTML = `
             <td style="text-align:right;">TOTAL GÉNÉRAL</td>
-            <td style="color:#c0392b; font-size:1.1rem;">${globalNeed.toFixed(1)}</td>
-            <td style="color:#16a085; font-size:1.1rem;">${totalApport.toFixed(1)}</td>
+            <td style="color:#a1281c; font-size:1.1rem;">${globalNeed.toFixed(1)}</td>
+            <td style="color:#0e6e5b; font-size:1.1rem;">${totalApport.toFixed(1)}</td>
             <td>${(totalApport - totalHSA).toFixed(1)}</td>
             <td>${totalHSA.toFixed(1)}</td>
-            <td style="color:${(totalApport - globalNeed)>=0?'green':'red'}; font-size:1.1rem;">${(totalApport - globalNeed).toFixed(1)}</td>
+            <td style="color:${(totalApport - globalNeed)>=0?'#1f7a45':'#b3261e'}; font-size:1.1rem;">${(totalApport - globalNeed).toFixed(1)}</td>
             <td></td>`; 
     }
     
@@ -2629,10 +2686,10 @@ function renderFinalKPIs(need, apport, hsa) {
     if(totalEl) {
         totalEl.innerHTML = `
             <td style="text-align:right;">TOTAL GÉNÉRAL</td>
-            <td style="color:#c0392b;">${need.toFixed(1)}</td>
-            <td style="color:#16a085;">${apport.toFixed(1)}</td>
+            <td style="color:#a1281c;">${need.toFixed(1)}</td>
+            <td style="color:#0e6e5b;">${apport.toFixed(1)}</td>
             <td>${(apport - hsa).toFixed(1)}</td><td>${hsa.toFixed(1)}</td>
-            <td style="color:${(apport - need)>=0?'green':'red'};">${(apport - need).toFixed(1)}</td><td></td>`; 
+            <td style="color:${(apport - need)>=0?'#1f7a45':'#b3261e'};">${(apport - need).toFixed(1)}</td><td></td>`; 
     }
     // Mise à jour Dashboard
     document.getElementById('dash-conso').innerText = apport.toFixed(1);
@@ -3307,7 +3364,7 @@ function generateRepartitionProfsPDF() {
         // Calcul du solde et couleur
         const solde = totalServiceFait - totalDu;
         const isOk = solde >= -0.1;
-        const colorHex = isOk ? "#27ae60" : "#c0392b"; // Vert ou Rouge
+        const colorHex = isOk ? "#1f7a45" : "#a1281c"; // Vert ou Rouge
         const colorRGB = isOk ? [39, 174, 96] : [192, 57, 43];
 
         // --- RENDU SUR LE PDF ---
@@ -3712,10 +3769,10 @@ function renderTeams() {
     const legendContainer = t.closest('.card').querySelector('.card-header div[style*="font-style:italic"]');
     if (legendContainer) {
         legendContainer.innerHTML = `
-            <span style="display:flex; align-items:center;"><span style="width:12px; height:12px; background:#27ae60; margin-right:4px;"></span>Classe</span>
-            <span style="display:flex; align-items:center; margin-left:10px;"><span style="width:12px; height:12px; background:#3498db; margin-right:4px;"></span>Partage de classe</span>
+            <span style="display:flex; align-items:center;"><span style="width:12px; height:12px; background:#1f7a45; margin-right:4px;"></span>Classe</span>
+            <span style="display:flex; align-items:center; margin-left:10px;"><span style="width:12px; height:12px; background:#1f5f9a; margin-right:4px;"></span>Partage de classe</span>
             <span style="margin-left:10px;">👑 Clic Droit = Prof Principal</span>
-            <span style="color:#c0392b; font-weight:bold; margin-left:10px;">Rouge = Prof manquant</span>
+            <span style="color:#a1281c; font-weight:bold; margin-left:10px;">Rouge = Prof manquant</span>
         `;
     }
 
@@ -3726,7 +3783,7 @@ function renderTeams() {
         for(let i=0; i<lvl.div; i++) {
             const defId = `${prefix}${String.fromCharCode(65+i)}`;
             const displayName = DATA.classNames[defId] || defId;
-            headerHTML += `<th style="width:45px; font-size:0.8rem;">${displayName}</th>`;
+            headerHTML += `<th style="width:45px; font-size:0.8rem;">${escHtml(displayName)}</th>`;
         }
     });
     headerHTML += '</tr></thead>';
@@ -3760,7 +3817,7 @@ function renderTeams() {
         if (!isSubjectVisible) return;
 
         // Titre de la section Matière
-        body.innerHTML += `<tr class="team-subject-row"><td colspan="100%">${sub}</td></tr>`;
+        body.innerHTML += `<tr class="team-subject-row"><td colspan="100%">${escHtml(sub)}</td></tr>`;
 
         // --- NOUVELLE LOGIQUE DE FUSION ---
         
@@ -3786,10 +3843,10 @@ function renderTeams() {
             // Affichage distinctif pour les invités
             let displayName = p.name;
             if (p.subject !== sub) {
-                displayName += ` <span style="font-size:0.75rem; color:#e67e22; font-weight:normal;">(${p.subject})</span>`;
+                displayName += ` <span style="font-size:0.75rem; color:#a3520f; font-weight:normal;">(${escHtml(p.subject)})</span>`;
             }
 
-            let rowHTML = `<tr><td class="team-teacher-label" title="${p.name}">${displayName}</td>`;
+            let rowHTML = `<tr><td class="team-teacher-label" title="${escHtml(p.name)}">${escHtml(displayName)}</td>`;
             
             // Génération des cellules (Logique inchangée)
             DATA.structure.forEach(lvl => {
@@ -3813,8 +3870,8 @@ function renderTeams() {
                         cellClass += " missing-teacher";
                     }
                     
-                    const actions = hours > 0 ? `onclick="toggleTeamAssign('${cId}', ${p.idx})" oncontextmenu="toggleTeamPP(event, '${cId}', ${p.idx})"` : "";
-                    rowHTML += `<td><div class="${cellClass}" ${actions}>${content}</div></td>`;
+                    const actions = hours > 0 ? `onclick="toggleTeamAssign(${jsArg(cId)}, ${escHtml(p.idx)})" oncontextmenu="toggleTeamPP(event, ${jsArg(cId)}, ${escHtml(p.idx)})"` : "";
+                    rowHTML += `<td><div class="${escHtml(cellClass)}" ${actions}>${escHtml(content)}</div></td>`;
                 }
             });
             rowHTML += `</tr>`;
@@ -3823,7 +3880,7 @@ function renderTeams() {
 
         // Cas vide (inchangé)
         if(profs.length === 0) {
-            let rowHTML = `<tr><td class="team-teacher-label" style="font-style:italic; color:#999;">(Aucun enseignant)</td>`;
+            let rowHTML = `<tr><td class="team-teacher-label" style="font-style:italic; color:#5f6b6c;">(Aucun enseignant)</td>`;
             DATA.structure.forEach(lvl => {
                 const prefix = getLevelPrefix(lvl.level);
                 for(let i=0; i<lvl.div; i++) {
@@ -4862,7 +4919,7 @@ function renderEDS() {
 
         const renderItems = (items, label) => {
             if(items.length === 0) return;
-            tbody.innerHTML += `<tr><td colspan="7" class="eds-cat-header">${label}</td></tr>`;
+            tbody.innerHTML += `<tr><td colspan="7" class="eds-cat-header">${escHtml(label)}</td></tr>`;
             
             items.forEach(item => {
                 const globalIdx = DATA.eds[lvl].indexOf(item);
@@ -4878,14 +4935,14 @@ function renderEDS() {
                 tbody.innerHTML += `
                     <tr>
                         <td style="text-align:left; font-weight:bold; font-size:0.9rem;">
-                            <span class="badge-cat">${label.includes('GÉN') ? 'GEN' : 'TECH'}</span>${item.name}
+                            <span class="badge-cat">${label.includes('GÉN') ? 'GEN' : 'TECH'}</span>${escHtml(item.name)}
                         </td>
-                        <td><input type="number" value="${item.students}" class="input-inline-eds" onchange="updEDS('${lvl}', ${globalIdx}, 'students', this.value)"></td>
-                        <td><input type="number" value="${item.groups}" class="input-inline-eds" style="border-color:var(--secondary)" onchange="updEDS('${lvl}', ${globalIdx}, 'groups', this.value)"></td>
-                        <td><input type="number" value="${item.hPerGroup}" class="input-inline-eds" style="border-color:var(--accent)" onchange="updEDS('${lvl}', ${globalIdx}, 'hPerGroup', this.value)"></td>
-                        <td class="${ratioClass}" style="font-weight:bold; font-size:1.1rem;">${ratioE_G}</td>
-                        <td><span class="cost-badge">${costPerStudent} h/él.</span></td>
-                        <td><button onclick="delEDS('${lvl}', ${globalIdx})" style="border:none; background:none; color:#c0392b; cursor:pointer; font-size:1.2rem;">×</button></td>
+                        <td><input type="number" value="${escHtml(item.students)}" class="input-inline-eds" onchange="updEDS(${jsArg(lvl)}, ${escHtml(globalIdx)}, 'students', this.value)"></td>
+                        <td><input type="number" value="${escHtml(item.groups)}" class="input-inline-eds" style="border-color:var(--secondary)" onchange="updEDS(${jsArg(lvl)}, ${escHtml(globalIdx)}, 'groups', this.value)"></td>
+                        <td><input type="number" value="${escHtml(item.hPerGroup)}" class="input-inline-eds" style="border-color:var(--accent)" onchange="updEDS(${jsArg(lvl)}, ${escHtml(globalIdx)}, 'hPerGroup', this.value)"></td>
+                        <td class="${escHtml(ratioClass)}" style="font-weight:bold; font-size:1.1rem;">${escHtml(ratioE_G)}</td>
+                        <td><span class="cost-badge">${escHtml(costPerStudent)} h/él.</span></td>
+                        <td><button onclick="delEDS(${jsArg(lvl)}, ${escHtml(globalIdx)})" style="border:none; background:none; color:#a1281c; cursor:pointer; font-size:1.2rem;">×</button></td>
                     </tr>
                 `;
             });
@@ -5102,19 +5159,19 @@ function renderRepartitionProfs(container) {
 
                         // Cosmétique
                         if(typeBadge === "Cl." && assign.mode === 'GROUP') typeBadge = "Ptg";
-                        const labelSub = (t.subject !== mainSub) ? `<br><small style="color:#e67e22; font-weight:bold;">${t.subject}</small>` : '';
+                        const labelSub = (t.subject !== mainSub) ? `<br><small style="color:#a3520f; font-weight:bold;">${escHtml(t.subject)}</small>` : '';
                         
-                        let displayHours = effectiveHours > 0 ? h.toFixed(1) + "h" : `<span style="color:#bdc3c7; font-size:0.8rem;">(Incl.)</span>`;
+                        let displayHours = effectiveHours > 0 ? h.toFixed(1) + "h" : `<span style="color:#6b7273; font-size:0.8rem;">(Incl.)</span>`;
                         let styleCell = "";
                         
-                        if (isIncluded) styleCell = "background:#f4f6f6; color:#95a5a6; border:1px dashed #bdc3c7;";
+                        if (isIncluded) styleCell = "background:#f4f6f6; color:#5f6b6c; border:1px dashed #6b7273;";
                         else if (typeBadge === "Niv" || typeBadge === "Etab") styleCell = "background:#fffcf5; border-bottom:2px solid #f1c40f;";
 
                         rows.push({
                             isDech: false,
                             isMain: (t.subject === mainSub),
                             isIncluded: isIncluded,
-                            html: `<td style="${styleCell}"><b>${label}</b>${labelSub}<br>${displayHours} <small style="color:#999;">(${typeBadge})</small></td>`
+                            html: `<td style="${escHtml(styleCell)}"><b>${escHtml(label)}</b>${labelSub}<br>${displayHours} <small style="color:#5f6b6c;">(${escHtml(typeBadge)})</small></td>`
                         });
                     }
                 });
@@ -5122,7 +5179,7 @@ function renderRepartitionProfs(container) {
                 // Décharges
                 if(dech > 0) {
                     totalServiceFait += dech;
-                    rows.push({ isDech: true, html: `<td style="color:#8e44ad; background:#f4ecf7;"><i>Décharges</i><br>${dech.toFixed(1)}h</td>` });
+                    rows.push({ isDech: true, html: `<td style="color:#6c2f86; background:#f4ecf7;"><i>Décharges</i><br>${dech.toFixed(1)}h</td>` });
                 }
             });
 
@@ -5136,23 +5193,23 @@ function renderRepartitionProfs(container) {
 
             const solde = totalServiceFait - totalDu;
             const isOk = solde >= -0.1;
-            const color = isOk ? '#27ae60' : '#c0392b';
+            const color = isOk ? '#1f7a45' : '#a1281c';
             const bg = isOk ? '#e8f8f5' : '#fdedec';
 
             container.innerHTML += `
-            <div class="card" style="border-left: 5px solid ${color}; margin-bottom: 10px; padding: 15px;">
+            <div class="card" style="border-left: 5px solid ${escHtml(color)}; margin-bottom: 10px; padding: 15px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <h4 style="margin:0; color:#2c3e50;">
-                        ${group.name} 
-                        <span style="font-weight:normal; font-size:0.9rem; color:#7f8c8d; margin-left:5px;">
-                            ${mainSub} ${group.data.length > 1 ? '(+ Options)' : ''}
+                        ${escHtml(group.name)} 
+                        <span style="font-weight:normal; font-size:0.9rem; color:#4f5b5c; margin-left:5px;">
+                            ${escHtml(mainSub)} ${group.data.length > 1 ? '(+ Options)' : ''}
                         </span>
                     </h4>
                     <div style="text-align:right;">
                         <span style="font-weight:800; font-size:1.1rem; color:#2c3e50;">
-                            ${totalServiceFait.toFixed(2)} <span style="font-size:0.9rem; color:#999; font-weight:normal;">/ ${totalDu.toFixed(1)} h</span>
+                            ${totalServiceFait.toFixed(2)} <span style="font-size:0.9rem; color:#5f6b6c; font-weight:normal;">/ ${totalDu.toFixed(1)} h</span>
                         </span>
-                        <span style="margin-left:10px; padding:2px 8px; border-radius:4px; background:${bg}; color:${color}; font-weight:bold; font-size:0.9rem;">
+                        <span style="margin-left:10px; padding:2px 8px; border-radius:4px; background:${escHtml(bg)}; color:${escHtml(color)}; font-weight:bold; font-size:0.9rem;">
                             ${solde > 0 ? '+' : ''}${solde.toFixed(2)}
                         </span>
                     </div>
@@ -5160,7 +5217,7 @@ function renderRepartitionProfs(container) {
                 <div style="margin-top:12px; overflow-x:auto;">
                     <table style="font-size:0.85rem; width:auto;">
                         <tr style="background:#f8f9fa; border-radius:4px;">
-                            ${rows.length > 0 ? rows.map(r => r.html).join('') : '<td style="font-style:italic; color:#c0392b; padding:5px; font-weight:bold;">⚠️ Aucun service saisi</td>'}
+                            ${rows.length > 0 ? rows.map(r => r.html).join('') : '<td style="font-style:italic; color:#a1281c; padding:5px; font-weight:bold;">⚠️ Aucun service saisi</td>'}
                         </tr>
                     </table>
                 </div>
@@ -5182,7 +5239,7 @@ function renderRepartitionMatieres(container) {
         
         // Création de la carte du Pôle
         let poleHTML = `<div class="card" style="overflow-x:auto; margin-bottom:30px; border-top: 4px solid #455a64;">
-                        <h3 style="color:#455a64; margin-bottom:20px;">📦 Pôle ${root.toUpperCase()}</h3>`;
+                        <h3 style="color:#455a64; margin-bottom:20px;">📦 Pôle ${escHtml(root.toUpperCase())}</h3>`;
 
         subjectsInPole.forEach(sub => {
             const meta = DATA.subjectMeta[sub];
@@ -5258,16 +5315,16 @@ function renderRepartitionMatieres(container) {
 
             // --- 4. CONSTRUCTION DU HEADER DU TABLEAU ---
             let tableHTML = `<h4 style="color:var(--secondary); margin-bottom:10px; padding-left:5px;">
-                                ${sub} <small style="color:#999; font-weight:normal; font-size:0.7rem;">(${isLabo ? 'Décharge / Heure de Vaisselle' : (meta.mode === 'div' ? 'Par Classe' : 'Forfait')})</small>
+                                ${escHtml(sub)} <small style="color:#5f6b6c; font-weight:normal; font-size:0.7rem;">(${isLabo ? 'Décharge / Heure de Vaisselle' : (meta.mode === 'div' ? 'Par Classe' : 'Forfait')})</small>
                              </h4>
                              <table style="width:100%; font-size:0.8rem; border-collapse:collapse; margin-bottom:25px;">
                              <thead>
                                 <tr style="background:#455a64; color:white;">
                                     <th style="text-align:left; border:1px solid #ddd; padding:8px; width:180px;">Enseignant</th>
-                                    ${columns.map(col => `<th style="border:1px solid #ddd; padding:8px;">${col.name}</th>`).join('')}
-                                    <th style="border:1px solid #bdc3c7; padding:8px; width:65px; background:#d6eaf8; color:#2980b9; font-weight:bold;">Tot. Mat.</th>
-                                    <th style="border:1px solid #bdc3c7; padding:8px; width:65px; background:#d5f5e3; color:#27ae60; font-weight:bold;">Tot. Serv.</th>
-                                    <th style="border:1px solid #bdc3c7; padding:8px; width:65px; background:#ebdef0; color:#8e44ad; font-weight:bold;">Svc. Du</th>
+                                    ${columns.map(col => `<th style="border:1px solid #ddd; padding:8px;">${escHtml(col.name)}</th>`).join('')}
+                                    <th style="border:1px solid #6b7273; padding:8px; width:65px; background:#d6eaf8; color:#1f5f9a; font-weight:bold;">Tot. Mat.</th>
+                                    <th style="border:1px solid #6b7273; padding:8px; width:65px; background:#d5f5e3; color:#1f7a45; font-weight:bold;">Tot. Serv.</th>
+                                    <th style="border:1px solid #6b7273; padding:8px; width:65px; background:#ebdef0; color:#6c2f86; font-weight:bold;">Svc. Du</th>
                                 </tr>`;
             
             // Ligne de Besoin (Masquée pour les Labos car c'est du bonus enseignant)
@@ -5291,16 +5348,16 @@ function renderRepartitionMatieres(container) {
                 let rowTotal = 0;
                 const serviceDu = p.ors - (p.csd_sub ? 0 : (p.csd || 0)); // CSD interne : heures toujours dues dans l'établissement
                 const serviceGlobal = getGlobalTeacherService(p.idx);
-                let glbColor = serviceGlobal >= serviceDu ? "#27ae60" : "#c0392b";
+                let glbColor = serviceGlobal >= serviceDu ? "#1f7a45" : "#a1281c";
 
                 // Affichage du nom + Discipline d'origine si différente
                 let displayName = p.name;
                 if (p.subject !== sub) {
-                    displayName += ` <span style="font-size:0.7rem; color:#e67e22; font-weight:normal;">(${p.subject})</span>`;
+                    displayName += ` <span style="font-size:0.7rem; color:#a3520f; font-weight:normal;">(${escHtml(p.subject)})</span>`;
                 }
 
                 tableHTML += `<tr>
-                    <td style="text-align:left; font-weight:bold; border:1px solid #ddd; padding:8px; background:#fafafa;">${displayName}</td>`;
+                    <td style="text-align:left; font-weight:bold; border:1px solid #ddd; padding:8px; background:#fafafa;">${escHtml(displayName)}</td>`;
                 
                 // CELLULES DE SAISIE
                 tableHTML += columns.map(col => {
@@ -5310,36 +5367,36 @@ function renderRepartitionMatieres(container) {
                     if (isLabo) {
                         // CAS LABO : On lit/écrit directement p.decharge
                         val = p.decharge || 0;
-                        action = `onchange="updateDechargeFromGrid(${p.idx}, this.value, this)"`;
+                        action = `onchange="updateDechargeFromGrid(${escHtml(p.idx)}, this.value, this)"`;
                     } else {
                         // CAS NORMAL : On lit/écrit dans assignments
                         const key = `${col.id}_${p.idx}`;
                         const assign = DATA.assignments[key];
                         val = (assign && assign.quota !== undefined) ? assign.quota : 0;
-                        action = `onchange="updateCoTeaching('${col.id}', ${p.idx}, this.value, this)" oninput="updateCoTeaching('${col.id}', ${p.idx}, this.value, this)"`;
+                        action = `onchange="updateCoTeaching(${jsArg(col.id)}, ${escHtml(p.idx)}, this.value, this)" oninput="updateCoTeaching(${jsArg(col.id)}, ${escHtml(p.idx)}, this.value, this)"`;
                     }
                     
                     if (val > 0) rowTotal += parseFloat(val);
 
                     return `<td style="border:1px solid #ddd; padding:4px; background:${val > 0 ? '#e3f2fd' : 'white'};">
-                                <input type="number" step="0.5" value="${val === 0 ? '' : val}" 
+                                <input type="number" step="0.5" value="${escHtml(val === 0 ? '' : val)}" 
                                        placeholder="0"
                                        style="width:50px; text-align:center; border:1px solid ${val > 0 ? '#90caf9' : '#eee'}; font-weight:${val > 0 ? 'bold' : 'normal'};"
-                                       ${action}>
+                                       ${escHtml(action)}>
                             </td>`;
                 }).join('');
                     
                 // Cellules Totaux de fin de ligne
                 tableHTML += `<td style="border:1px solid #ddd; padding:8px; font-weight:bold; background:#e8f0fe; color:var(--primary); text-align:center;">${rowTotal.toFixed(1)}</td>
-                              <td style="border:1px solid #ddd; padding:8px; font-weight:bold; color:${glbColor}; text-align:center;">${serviceGlobal.toFixed(1)}</td>
-                              <td style="border:1px solid #ddd; padding:8px; font-weight:bold; background:#f4ecf7; color:#8e44ad; text-align:center;">${serviceDu.toFixed(1)}</td>
+                              <td style="border:1px solid #ddd; padding:8px; font-weight:bold; color:${escHtml(glbColor)}; text-align:center;">${serviceGlobal.toFixed(1)}</td>
+                              <td style="border:1px solid #ddd; padding:8px; font-weight:bold; background:#f4ecf7; color:#6c2f86; text-align:center;">${serviceDu.toFixed(1)}</td>
                 </tr>`;
             });
             
             // --- 6. RELIQUAT (Uniquement si pas Labo) ---
             if (!isLabo) {
                 tableHTML += `<tr style="background:#fdedec;">
-                    <td style="text-align:right; font-style:italic; border:1px solid #ddd; padding:8px; color:#c0392b; font-weight:bold;">Reliquat</td>
+                    <td style="text-align:right; font-style:italic; border:1px solid #ddd; padding:8px; color:#a1281c; font-weight:bold;">Reliquat</td>
                     ${columns.map(col => {
                         let assignedInCol = 0;
                         // On somme les heures assignées pour tous les profs affichés
@@ -5355,10 +5412,10 @@ function renderRepartitionMatieres(container) {
 
                         const diff = besoin - assignedInCol;
                         // Vert si 0, Rouge si positif (manque), Orange si négatif (trop)
-                        let color = Math.abs(diff) < 0.01 ? "#27ae60" : (diff > 0 ? "#c0392b" : "#e67e22");
+                        let color = Math.abs(diff) < 0.01 ? "#1f7a45" : (diff > 0 ? "#a1281c" : "#a3520f");
                         let text = Math.abs(diff) < 0.01 ? 'OK' : diff.toFixed(1);
 
-                        return `<td style="border:1px solid #ddd; padding:4px; font-weight:bold; color:${color}; text-align:center;">${text}</td>`;
+                        return `<td style="border:1px solid #ddd; padding:4px; font-weight:bold; color:${escHtml(color)}; text-align:center;">${escHtml(text)}</td>`;
                     }).join('')}
                     <td colspan="3" style="border:1px solid #ddd; background:#fdedec;"></td>
                 </tr>`;
@@ -5452,7 +5509,7 @@ function updateDechargeFromGrid(tIdx, val, inputElement) {
                  
                  // Couleurs
                  const target = parseFloat(svcDuCell.innerText) || 0;
-                 totServCell.style.color = newGlobal >= target ? "#27ae60" : "#c0392b";
+                 totServCell.style.color = newGlobal >= target ? "#1f7a45" : "#a1281c";
              }
         }
     }
@@ -5563,7 +5620,7 @@ function updateCoTeaching(cId, tIdx, val, inputElement) {
             
             // Comparaison avec le Service Dû (qui ne change pas, lui)
             const target = parseFloat(cellSvcDu.innerText) || 0;
-            cellTotGlb.style.color = newGlobal >= target ? "#27ae60" : "#c0392b";
+            cellTotGlb.style.color = newGlobal >= target ? "#1f7a45" : "#a1281c";
             cellTotGlb.style.fontWeight = "bold";
         }
 
@@ -5593,10 +5650,10 @@ function updateCoTeaching(cId, tIdx, val, inputElement) {
         if (reliquatCell) {
             if (Math.abs(diff) < 0.01) {
                 reliquatCell.innerText = "OK";
-                reliquatCell.style.color = "#27ae60";
+                reliquatCell.style.color = "#1f7a45";
             } else {
                 reliquatCell.innerText = diff.toFixed(1);
-                reliquatCell.style.color = diff > 0 ? "#c0392b" : "#e67e22";
+                reliquatCell.style.color = diff > 0 ? "#a1281c" : "#a3520f";
             }
         }
     }
@@ -5675,9 +5732,9 @@ function openLinkedSubjectsModal(subjectName) {
             item.innerHTML = `
                 <input type="checkbox" 
                        ${isChecked ? 'checked' : ''} 
-                       onchange="toggleLinkedSubjectInModal('${safeS}')"
+                       onchange="toggleLinkedSubjectInModal(${jsArg(s)})"
                        style="width:16px; height:16px; cursor:pointer;">
-                <span style="font-size:0.9rem; color:#2c3e50; font-weight:500;">${s}</span>
+                <span style="font-size:0.9rem; color:#2c3e50; font-weight:500;">${escHtml(s)}</span>
             `;
             container.appendChild(item);
         }
@@ -5817,8 +5874,8 @@ function openEdtModal() {
         const label = document.createElement('label');
         label.style.cssText = "display:flex; align-items:center; gap:8px; padding:8px; background:white; border:1px solid #ccc; border-radius:6px; cursor:pointer;";
         label.innerHTML = `
-            <input type="checkbox" class="edt-sub-chk" value="${safeSub}" ${hasGroups ? 'checked' : ''} style="width:18px; height:18px; accent-color:var(--secondary);">
-            <span style="font-size:0.9rem; color:#2c3e50; font-weight:500;">${sub}</span>
+            <input type="checkbox" class="edt-sub-chk" value="${escHtml(sub)}" ${hasGroups ? 'checked' : ''} style="width:18px; height:18px; accent-color:var(--secondary);">
+            <span style="font-size:0.9rem; color:#2c3e50; font-weight:500;">${escHtml(sub)}</span>
         `;
         container.appendChild(label);
     });
@@ -5855,7 +5912,7 @@ function goToEdtPage2() {
     });
 
     if (targetCourses.length === 0) {
-        container.innerHTML = "<p style='color:#7f8c8d; font-style:italic; text-align:center; padding:20px;'>Aucun service détecté pour ces matières. Vous pouvez générer ou revenir en arrière.</p>";
+        container.innerHTML = "<p style='color:#4f5b5c; font-style:italic; text-align:center; padding:20px;'>Aucun service détecté pour ces matières. Vous pouvez générer ou revenir en arrière.</p>";
     } else {
         const coursesByClass = {};
         targetCourses.forEach(c => {
@@ -5867,11 +5924,11 @@ function goToEdtPage2() {
             const classBox = document.createElement('div');
             classBox.style.cssText = "background:white; border:1px solid #e2e8f0; border-radius:8px; padding:15px; margin-bottom:15px; box-shadow:0 1px 3px rgba(0,0,0,0.05);";
             
-            let html = `<h4 style="margin:0 0 15px 0; color:var(--primary); font-size:1.05rem; border-bottom:2px solid #edf2f7; padding-bottom:8px;">🏫 Division : ${className}</h4>`;
+            let html = `<h4 style="margin:0 0 15px 0; color:var(--primary); font-size:1.05rem; border-bottom:2px solid #edf2f7; padding-bottom:8px;">🏫 Division : ${escHtml(className)}</h4>`;
             
             coursesByClass[className].forEach(course => {
                 html += `<div style="margin-bottom:15px;">
-                    <div style="font-weight:600; color:var(--secondary); font-size:0.95rem; margin-bottom:10px;">📚 ${course.subject} <span style="font-weight:400; font-size:0.85rem; color:#7f8c8d;">(Total : ${course.totalHours}h)</span></div>
+                    <div style="font-weight:600; color:var(--secondary); font-size:0.95rem; margin-bottom:10px;">📚 ${escHtml(course.subject)} <span style="font-weight:400; font-size:0.85rem; color:#4f5b5c;">(Total : ${escHtml(course.totalHours)}h)</span></div>
                     <div style="display:flex; flex-direction:column; gap:10px; padding-left:5px;">`;
 
                 const meta = DATA.subjectMeta[course.subject] || {};
@@ -5898,27 +5955,27 @@ function goToEdtPage2() {
                     const titleColor = profId === 'VACANT' ? 'color:#c53030;' : 'color:#334155;';
 
                     return `
-                    <div class="edt-teacher-config" data-entity="${course.entityId}" data-subject="${course.subject.replace(/'/g, "\\'")}" data-prof="${profId}" style="${bgConfig} padding:10px; border-radius:6px;">
-                        <div style="font-weight:600; ${titleColor} margin-bottom:10px; display:flex; justify-content:space-between; font-size:0.9rem;">
-                            <span>${profId === 'VACANT' ? '⚠️ Besoin Vacant' : '👨‍🏫 ' + profName}</span>
-                            <span style="font-size:0.8rem; opacity:0.8;">Quota à répartir : ${quota}h</span>
+                    <div class="edt-teacher-config" data-entity="${escHtml(course.entityId)}" data-subject="${escHtml(course.subject)}" data-prof="${escHtml(profId)}" style="${escHtml(bgConfig)} padding:10px; border-radius:6px;">
+                        <div style="font-weight:600; ${escHtml(titleColor)} margin-bottom:10px; display:flex; justify-content:space-between; font-size:0.9rem;">
+                            <span>${escHtml(profId === 'VACANT' ? '⚠️ Besoin Vacant' : '👨‍🏫 ' + profName)}</span>
+                            <span style="font-size:0.8rem; opacity:0.8;">Quota à répartir : ${escHtml(quota)}h</span>
                         </div>
                         <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; font-size:0.8rem;">
                             <label style="display:flex; flex-direction:column; gap:4px; color:#475569; font-weight:500;">
                                 Cl. Entière (h)
-                                <input type="number" class="val-ent" step="0.5" min="0" value="${dEnt}" style="padding:5px; border:1px solid #cbd5e1; border-radius:4px; width:100%;">
+                                <input type="number" class="val-ent" step="0.5" min="0" value="${escHtml(dEnt)}" style="padding:5px; border:1px solid #cbd5e1; border-radius:4px; width:100%;">
                             </label>
                             <label style="display:flex; flex-direction:column; gap:4px; color:#475569; font-weight:500;">
                                 Groupe P1 (h)
-                                <input type="number" class="val-p1" step="0.5" min="0" value="${dP1}" style="padding:5px; border:1px solid #cbd5e1; border-radius:4px; width:100%;">
+                                <input type="number" class="val-p1" step="0.5" min="0" value="${escHtml(dP1)}" style="padding:5px; border:1px solid #cbd5e1; border-radius:4px; width:100%;">
                             </label>
                             <label style="display:flex; flex-direction:column; gap:4px; color:#475569; font-weight:500;">
                                 Groupe P2 (h)
-                                <input type="number" class="val-p2" step="0.5" min="0" value="${dP2}" style="padding:5px; border:1px solid #cbd5e1; border-radius:4px; width:100%;">
+                                <input type="number" class="val-p2" step="0.5" min="0" value="${escHtml(dP2)}" style="padding:5px; border:1px solid #cbd5e1; border-radius:4px; width:100%;">
                             </label>
                             <label style="display:flex; flex-direction:column; gap:4px; color:#475569; font-weight:500;">
                                 Co-interv. (h)
-                                <input type="number" class="val-co" step="0.5" min="0" value="${dCo}" style="padding:5px; border:1px solid #cbd5e1; border-radius:4px; width:100%;">
+                                <input type="number" class="val-co" step="0.5" min="0" value="${escHtml(dCo)}" style="padding:5px; border:1px solid #cbd5e1; border-radius:4px; width:100%;">
                             </label>
                         </div>
                     </div>`;
@@ -5999,7 +6056,7 @@ function generateEdtExport() {
         // Processus interne d'extraction et d'écriture des lignes
         const processProfData = (profName, profId, defaultQuota, assignMode, index) => {
             // Lecture des 4 champs dans le DOM
-            const configRow = document.querySelector(`.edt-teacher-config[data-entity="${item.entityId}"][data-subject="${item.subject.replace(/'/g, "\\'")}"][data-prof="${profId}"]`);
+            const configRow = document.querySelector(`.edt-teacher-config[data-entity="${escHtml(item.entityId)}"][data-subject="${escHtml(item.subject)}"][data-prof="${escHtml(profId)}"]`);
             
             let volumes = [];
             
@@ -6279,7 +6336,7 @@ function drawScenariosChart() {
     
     const labels = scenarios.map(s => s.name);
     const dataMarges = scenarios.map(s => s.marge);
-    const colors = scenarios.map(s => s.marge >= 0 ? '#27ae60' : '#c0392b');
+    const colors = scenarios.map(s => s.marge >= 0 ? '#1f7a45' : '#a1281c');
     
     if (scenariosChartInstance) {
         scenariosChartInstance.destroy();
@@ -6328,7 +6385,7 @@ function renderScenariosTable() {
     
     tbody.innerHTML = scenarios.map(s => {
         const isBaseline = s.id == baselineId;
-        let statusHTML = `<button class="btn btn-sm btn-outline" style="font-size:0.75rem; padding:2px 6px;" onclick="setBaselineScenario(${s.id})">📌 Réf.</button>`;
+        let statusHTML = `<button class="btn btn-sm btn-outline" style="font-size:0.75rem; padding:2px 6px;" onclick="setBaselineScenario(${escHtml(s.id)})">📌 Réf.</button>`;
         if (isBaseline) {
             statusHTML = `<span style="background:var(--success); color:white; padding:2px 8px; border-radius:10px; font-size:0.75rem; font-weight:bold;">👑 Référence</span>`;
         }
@@ -6336,11 +6393,11 @@ function renderScenariosTable() {
         const score = calculateQualityScore(s);
         let scoreHTML = ``;
         if (score >= 80) {
-            scoreHTML = `<span style="background:rgba(39, 174, 96, 0.1); color:var(--success); padding:4px 8px; border-radius:4px; font-weight:bold; font-size:0.85rem;">${score} / 100</span>`;
+            scoreHTML = `<span style="background:rgba(39, 174, 96, 0.1); color:var(--success); padding:4px 8px; border-radius:4px; font-weight:bold; font-size:0.85rem;">${escHtml(score)} / 100</span>`;
         } else if (score >= 50) {
-            scoreHTML = `<span style="background:rgba(230, 126, 34, 0.1); color:var(--accent); padding:4px 8px; border-radius:4px; font-weight:bold; font-size:0.85rem;">${score} / 100</span>`;
+            scoreHTML = `<span style="background:rgba(230, 126, 34, 0.1); color:var(--accent); padding:4px 8px; border-radius:4px; font-weight:bold; font-size:0.85rem;">${escHtml(score)} / 100</span>`;
         } else {
-            scoreHTML = `<span style="background:rgba(192, 57, 43, 0.1); color:var(--danger); padding:4px 8px; border-radius:4px; font-weight:bold; font-size:0.85rem;">${score} / 100</span>`;
+            scoreHTML = `<span style="background:rgba(192, 57, 43, 0.1); color:var(--danger); padding:4px 8px; border-radius:4px; font-weight:bold; font-size:0.85rem;">${escHtml(score)} / 100</span>`;
         }
         
         let deltaMargeText = "";
@@ -6353,29 +6410,29 @@ function renderScenariosTable() {
         
         // Calculer les postes non complets pour affichage mémo
         const incObj = countIncompletePosts(s);
-        const incHTML = incObj.count > 0 ? `<div style="font-size:0.8rem; color:var(--danger); margin-top:2px; font-weight:bold;">⚠️ ${incObj.count} poste(s) incomplet(s) (-${incObj.totalHours.toFixed(1)}h)</div>` : "";
+        const incHTML = incObj.count > 0 ? `<div style="font-size:0.8rem; color:var(--danger); margin-top:2px; font-weight:bold;">⚠️ ${escHtml(incObj.count)} poste(s) incomplet(s) (-${incObj.totalHours.toFixed(1)}h)</div>` : "";
         
         return `<tr>
             <td style="text-align:left;">
-                <strong>${s.name}</strong>
-                ${s.notes ? `<div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">📝 ${s.notes}</div>` : ""}
+                <strong>${escHtml(s.name)}</strong>
+                ${s.notes ? `<div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">📝 ${escHtml(s.notes)}</div>` : ""}
                 ${incHTML}
             </td>
             <td>${statusHTML}</td>
             <td>${scoreHTML}</td>
             <td>${s.dhg.toFixed(1)} h</td>
-            <td>${s.divisions} cls</td>
+            <td>${escHtml(s.divisions)} cls</td>
             <td>${s.conso.toFixed(1)} h</td>
-            <td>${s.hsaPercent}</td>
-            <td style="color:${margeColor}; font-weight:bold;">
+            <td>${escHtml(s.hsaPercent)}</td>
+            <td style="color:${escHtml(margeColor)}; font-weight:bold;">
                 ${s.marge.toFixed(1)} h
                 ${deltaMargeText}
             </td>
             <td>
                 <div style="display:flex; gap:4px; justify-content:center; flex-wrap:wrap;">
-                    <button class="btn btn-sm btn-success" onclick="loadScenario(${s.id})" title="Charger">🔄 Charger</button>
-                    <button class="btn btn-sm btn-purple" onclick="duplicateScenario(${s.id})" title="Dupliquer">💾 Cloner</button>
-                    <button class="btn btn-sm btn-danger" onclick="deleteScenario(${s.id})" title="Supprimer">🗑️</button>
+                    <button class="btn btn-sm btn-success" onclick="loadScenario(${escHtml(s.id)})" title="Charger">🔄 Charger</button>
+                    <button class="btn btn-sm btn-purple" onclick="duplicateScenario(${escHtml(s.id)})" title="Dupliquer">💾 Cloner</button>
+                    <button class="btn btn-sm btn-danger" onclick="deleteScenario(${escHtml(s.id)})" title="Supprimer">🗑️</button>
                 </div>
             </td>
         </tr>`;
@@ -6496,17 +6553,17 @@ function renderComparisonResult() {
         const diff = m.valB - m.valA;
         let diffHTML = "";
         if (diff > 0) {
-            diffHTML = `<span style="color:var(--success); font-weight:bold;">+${diff.toFixed(m.dec)}${m.unit}</span>`;
+            diffHTML = `<span style="color:var(--success); font-weight:bold;">+${diff.toFixed(m.dec)}${escHtml(m.unit)}</span>`;
         } else if (diff < 0) {
-            diffHTML = `<span style="color:var(--danger); font-weight:bold;">${diff.toFixed(m.dec)}${m.unit}</span>`;
+            diffHTML = `<span style="color:var(--danger); font-weight:bold;">${diff.toFixed(m.dec)}${escHtml(m.unit)}</span>`;
         } else {
             diffHTML = `<span style="color:var(--text-muted); font-weight:bold;">0</span>`;
         }
         
         return `<tr>
-            <td style="text-align:left;"><strong>${m.label}</strong></td>
-            <td>${m.valA.toFixed(m.dec)}${m.unit}</td>
-            <td>${m.valB.toFixed(m.dec)}${m.unit}</td>
+            <td style="text-align:left;"><strong>${escHtml(m.label)}</strong></td>
+            <td>${m.valA.toFixed(m.dec)}${escHtml(m.unit)}</td>
+            <td>${m.valB.toFixed(m.dec)}${escHtml(m.unit)}</td>
             <td>${diffHTML}</td>
         </tr>`;
     }).join('');
@@ -6592,7 +6649,7 @@ function renderPPSummaryTable() {
         }
         
         return `<tr>
-            <td style="text-align:left;"><strong>${displayName}</strong></td>
+            <td style="text-align:left;"><strong>${escHtml(displayName)}</strong></td>
             <td>${pp1}</td>
             <td>${pp2}</td>
             <td>${statusHTML}</td>
@@ -6729,14 +6786,14 @@ function renderDiagnosticTable() {
         else { badge = 'ℹ️ Sur-doté'; color = 'var(--secondary)'; }
 
         const csdIn = (typeof getCsdReceived === 'function') ? getCsdReceived(s) : 0;
-        const csdInfo = csdIn > 0 ? ` <small style="color:var(--text-muted);">(dont ${csdIn}h CSD reçu)</small>` : '';
+        const csdInfo = csdIn > 0 ? ` <small style="color:var(--text-muted);">(dont ${escHtml(csdIn)}h CSD reçu)</small>` : '';
 
         html += `<tr>
-            <td style="text-align:left; font-weight:600;">${s}</td>
+            <td style="text-align:left; font-weight:600;">${escHtml(s)}</td>
             <td>${besoin.toFixed(1)} h</td>
             <td>${ressource.toFixed(1)} h${csdInfo}</td>
-            <td style="font-weight:bold; color:${ecart < 0 ? 'var(--danger)' : 'var(--success)'};">${(ecart >= 0 ? '+' : '') + ecart.toFixed(1)} h</td>
-            <td style="font-weight:600; color:${color};">${badge}</td>
+            <td style="font-weight:bold; color:${ecart < 0 ? 'var(--danger)' : 'var(--success)'};">${escHtml((ecart >= 0 ? '+' : '') + ecart.toFixed(1))} h</td>
+            <td style="font-weight:600; color:${escHtml(color)};">${badge}</td>
         </tr>`;
     });
 
@@ -6775,10 +6832,10 @@ function calculateRoomsOccupancy() {
         else if (occRate > 75) { diag = '🟠 Tendu'; color = 'var(--accent)'; }
 
         html += `<tr>
-            <td style="text-align:left; font-weight:600;">${room}</td>
+            <td style="text-align:left; font-weight:600;">${escHtml(room)}</td>
             <td>${hours.toFixed(1)} h / semaine</td>
-            <td>${roomsNeeded} salle(s) <small style="color:var(--text-muted);">(${occRate}% d'occupation)</small></td>
-            <td style="font-weight:600; color:${color};">${diag}</td>
+            <td>${escHtml(roomsNeeded)} salle(s) <small style="color:var(--text-muted);">(${escHtml(occRate)}% d'occupation)</small></td>
+            <td style="font-weight:600; color:${escHtml(color)};">${escHtml(diag)}</td>
         </tr>`;
     });
 
@@ -6851,7 +6908,7 @@ function runStressTest() {
     const lvlSelect = document.getElementById('stress-test-level');
     if (lvlSelect && lvlSelect.options.length !== DATA.structure.length) {
         const prev = lvlSelect.value;
-        lvlSelect.innerHTML = DATA.structure.map(l => `<option value="${l.level}">${l.level}</option>`).join('');
+        lvlSelect.innerHTML = DATA.structure.map(l => `<option value="${escHtml(l.level)}">${escHtml(l.level)}</option>`).join('');
         if (prev) lvlSelect.value = prev;
     }
 
