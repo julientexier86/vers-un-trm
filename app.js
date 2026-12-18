@@ -362,8 +362,8 @@ function initData(type) {
     initUI();
 }
 
-function changeEpleType() {
-    if(confirm("⚠️ Attention : Changer de type d'établissement va réinitialiser les données actuelles.\n\nAvez-vous pensé à sauvegarder ?\n\nConfirmer le changement ?")) {
+async function changeEpleType() {
+    if((await uiConfirm("⚠️ Attention : Changer de type d'établissement va réinitialiser les données actuelles.\n\nAvez-vous pensé à sauvegarder ?\n\nConfirmer le changement ?"))) {
         localStorage.removeItem('DHG_Data_V9');
         location.reload();
     }
@@ -437,7 +437,7 @@ function nav(id, btn) {
     if (window.matchMedia('(max-width: 900px)').matches) basculerMenu(false);
     // Blocage si EDS cliqué en mode collège
     if(id === 'eds' && DATA.type === 'college') {
-        alert("Ce module est réservé aux structures Lycée (EDS/Spécialités).");
+        uiAlert("Ce module est réservé aux structures Lycée (EDS/Spécialités).");
         return;
     }
 
@@ -490,20 +490,20 @@ function drawDashboardChart() {
     });
 }
 
-function addNewLevel() {
-    const name = prompt("Nom du niveau (ex: BTS 1) ?");
+async function addNewLevel() {
+    const name = (await uiPrompt("Nom du niveau (ex: BTS 1) ?"));
     if(!name) return;
-    if(DATA.structure.some(l => l.level === name)) { alert("Existe déjà !"); return; }
+    if(DATA.structure.some(l => l.level === name)) { (await uiAlert("Existe déjà !")); return; }
     DATA.structure.push({ level: name, students: 0, div: 0, target: 29.0 });
     DATA.levelConfig[name] = {};
     DATA.subjects.forEach(s => DATA.levelConfig[name][s] = {base:0, marge:0, coef:1.0});
     saveData(); renderStructure(); renderGridSystem();
 }
-function renameLevel(idx) {
+async function renameLevel(idx) {
     const lvl = DATA.structure[idx];
     const oldName = lvl.level;
     
-    const newName = prompt("Renommer " + oldName + " en :", oldName);
+    const newName = (await uiPrompt("Renommer " + oldName + " en :", oldName));
     if (!newName || newName === oldName) return;
 
     // 1. On calcule les préfixes AVANT et APRÈS le changement
@@ -600,9 +600,9 @@ function renameLevel(idx) {
     // Rafraîchir les onglets si nécessaire
     if (document.getElementById('equipes').classList.contains('active')) renderTeams();
 }
-function deleteLevel(idx) {
+async function deleteLevel(idx) {
     const lvlName = DATA.structure[idx].level;
-    if(confirm(`Supprimer le niveau "${lvlName}" ?`)) {
+    if((await uiConfirm(`Supprimer le niveau "${lvlName}" ?`))) {
         DATA.structure.splice(idx, 1);
         delete DATA.levelConfig[lvlName];
         saveData(); renderStructure(); renderGridSystem();
@@ -708,10 +708,10 @@ function setGlobalDHG(val) {
     if (typeof renderDiagnosticTable === 'function') renderDiagnosticTable();
 }
 function updSupp(val) { if(!DATA.additionalMeans) DATA.additionalMeans = { total: 0 }; DATA.additionalMeans.total = parseFloat(val) || 0; saveData(); renderStructure(); }
-function generateClasses(conf) {
+async function generateClasses(conf) {
     // Si on clique sur le bouton "Régénérer", on force le reset (avec confirmation)
     if(conf) {
-        if(!confirm("⚠️ Attention : Cela va réinitialiser les noms des classes.\nContinuer ?")) return;
+        if(!(await uiConfirm("⚠️ Attention : Cela va réinitialiser les noms des classes.\nContinuer ?"))) return;
         DATA.classNames = {};
     }
 
@@ -819,10 +819,10 @@ function changeTab(el, idx) {
     else renderLevelGrid(idx);
 }
 
-function renameClass(originalId) {
+async function renameClass(originalId) {
     if(!DATA.classNames) DATA.classNames = {};
     const currentName = DATA.classNames[originalId] || originalId;
-    const newName = prompt("Renommer la classe :", currentName);
+    const newName = (await uiPrompt("Renommer la classe :", currentName));
     if(newName) {
         DATA.classNames[originalId] = newName;
         saveData();
@@ -1126,12 +1126,12 @@ function renderGlobalGrid() {
     cont.innerHTML = h + '</tbody></table></div>';
 }
 
-function openWeightingMenu() {
-    const choice = prompt("Gestion des Coefficients (Pondération)\n\nEntrez une valeur pour l'appliquer à TOUTES les matières.\n\n(Laissez vide pour annuler)");
+async function openWeightingMenu() {
+    const choice = (await uiPrompt("Gestion des Coefficients (Pondération)\n\nEntrez une valeur pour l'appliquer à TOUTES les matières.\n\n(Laissez vide pour annuler)"));
     if(choice) {
         const val = parseFloat(choice);
         if(!isNaN(val)) {
-            if(confirm(`Appliquer le coefficient ${val} à TOUTES les matières de TOUS les niveaux ?`)) {
+            if((await uiConfirm(`Appliquer le coefficient ${val} à TOUTES les matières de TOUS les niveaux ?`))) {
                 DATA.structure.forEach(l => {
                     DATA.subjects.forEach(s => {
                         if(DATA.levelConfig[l.level][s]) DATA.levelConfig[l.level][s].coef = val;
@@ -1139,20 +1139,20 @@ function openWeightingMenu() {
                 });
                 saveData();
                 renderGridSystem();
-                alert("✅ Coefficients mis à jour !");
+                (await uiAlert("✅ Coefficients mis à jour !"));
             }
         }
     }
 }
 
-function addSubject(){ const s=prompt("Nom ?"); if(s && !DATA.subjects.includes(s)){ 
+async function addSubject(){ const s=(await uiPrompt("Nom ?")); if(s && !DATA.subjects.includes(s)){ 
     DATA.subjects.push(s); 
     DATA.subjectMeta[s]={ mode:'div', levels: getDefaultActiveLevels(s), etab:0, volLevel:{}, parent:"", code:""}; 
     DATA.structure.forEach(l=>DATA.levelConfig[l.level][s]={base:0,marge:0,coef:1.0}); 
     saveData(); renderGridSystem(); renderRH(); renderSubjectsConfig(); 
 } }
 
-function delSubject(s) { if(confirm("Supprimer ?")) { DATA.subjects=DATA.subjects.filter(sub=>sub!==s); delete DATA.subjectMeta[s]; Object.keys(DATA.levelConfig).forEach(l=>delete DATA.levelConfig[l][s]); saveData(); renderSubjectsConfig(); renderGridSystem(); renderRH(); } }
+async function delSubject(s) { if((await uiConfirm("Supprimer ?"))) { DATA.subjects=DATA.subjects.filter(sub=>sub!==s); delete DATA.subjectMeta[s]; Object.keys(DATA.levelConfig).forEach(l=>delete DATA.levelConfig[l][s]); saveData(); renderSubjectsConfig(); renderGridSystem(); renderRH(); } }
 function updLvl(l, s, k, v) {
     DATA.levelConfig[l][s][k] = parseFloat(v) || 0;
     saveData();
@@ -1169,7 +1169,7 @@ function updLvl(l, s, k, v) {
             }
         });
         if (ignoredClasses.length > 0) {
-            alert(`⚠️ ATTENTION :\n\nVous avez modifié la ${k === 'marge' ? 'marge' : 'base'} pour tout le niveau ${l}.\n\nCependant, les classes suivantes sont en mode "Personnalisé" et n'ont PAS été modifiées :\n\n👉 ${ignoredClasses.join(', ')}\n\nPensez à vérifier leurs horaires manuellement.`);
+            uiAlert(`⚠️ ATTENTION :\n\nVous avez modifié la ${k === 'marge' ? 'marge' : 'base'} pour tout le niveau ${l}.\n\nCependant, les classes suivantes sont en mode "Personnalisé" et n'ont PAS été modifiées :\n\n👉 ${ignoredClasses.join(', ')}\n\nPensez à vérifier leurs horaires manuellement.`);
         }
     }
     renderLevelGrid(DATA.structure.findIndex(x => x.level === l));
@@ -1335,7 +1335,7 @@ function updSubEtab(s, val) {
 
 function renameSubject(oldName, newName) { 
     if(!newName || newName===oldName) { renderSubjectsConfig(); return; }
-    if(DATA.subjects.includes(newName)) { alert("Ce nom existe déjà !"); renderSubjectsConfig(); return; }
+    if(DATA.subjects.includes(newName)) { uiAlert("Ce nom existe déjà !"); renderSubjectsConfig(); return; }
 
     DATA.subjects[DATA.subjects.indexOf(oldName)] = newName; 
     
@@ -1746,7 +1746,7 @@ function updateGlobalDHG(source){
 function saveData(a){ 
     localStorage.setItem('DHG_Data_V9', JSON.stringify(DATA)); 
     if (typeof pushState === 'function') pushState();
-    if(a) alert("✅ Sauvegardé"); 
+    if(a) uiAlert("✅ Sauvegardé"); 
 }
 
 function loadSaveFile(input) {
@@ -1798,7 +1798,7 @@ function loadSaveFile(input) {
             if (isLGT) {
                 // Cas LGT : On sauvegarde et on lance l'assistant de nettoyage
                 saveData(); 
-                alert("✅ Fichier chargé ! Une étape de vérification des Spécialités va s'ouvrir pour nettoyer votre grille.");
+                uiAlert("✅ Fichier chargé ! Une étape de vérification des Spécialités va s'ouvrir pour nettoyer votre grille.");
                 
                 if (typeof showEdsIdentificationModal === 'function') {
                     showEdsIdentificationModal(); 
@@ -1811,12 +1811,11 @@ function loadSaveFile(input) {
             
             // Cas Autre (Collège) : On termine normalement
             saveData();
-            alert("✅ Fichier chargé avec succès !");
-            location.reload();
+            uiAlert("✅ Fichier chargé avec succès !").then(() => location.reload());
             
         } catch (err) {
             console.error("Erreur import:", err);
-            alert("❌ Erreur : Le fichier semble corrompu ou illisible.\n(Détails dans la console F12)");
+            uiAlert("❌ Erreur : Le fichier semble corrompu ou illisible.\n(Détails dans la console F12)");
         }
     };
     r.readAsText(f);
@@ -1900,8 +1899,8 @@ function showEdsIdentificationModal() {
     // --- 4. GESTION DES CLICS ---
 
     // Bouton "Passer"
-    document.getElementById('btn-skip-eds').onclick = () => {
-        if(confirm("Aucune matière ne sera masquée. Continuer ?")) {
+    document.getElementById('btn-skip-eds').onclick = async () => {
+        if((await uiConfirm("Aucune matière ne sera masquée. Continuer ?"))) {
             document.body.removeChild(overlay);
             location.reload();
         }
@@ -1942,7 +1941,7 @@ function showEdsIdentificationModal() {
         }
 
         saveData();
-        alert("✅ Grille nettoyée ! Les matières sélectionnées ont été masquées.");
+        uiAlert("✅ Grille nettoyée ! Les matières sélectionnées ont été masquées.");
         document.body.removeChild(overlay);
         location.reload(); // Rechargement final pour afficher le résultat
     };
@@ -2163,16 +2162,16 @@ function renderRH() {
     if (kpiPacte) kpiPacte.innerText = totalPacte;
 }
 
-function setCSD(idx) {
+async function setCSD(idx) {
     const teacher = DATA.teachers[idx];
     const current = teacher.csd || 0;
 
-    const val = prompt(`Gérer le CSD (Complément de Service Donné) pour ${teacher.name}.\n\nCe professeur fera une partie de son service dans une autre discipline ou un autre établissement.\nCombien d'heures donne-t-il ?`, current);
+    const val = (await uiPrompt(`Gérer le CSD (Complément de Service Donné) pour ${teacher.name}.\n\nCe professeur fera une partie de son service dans une autre discipline ou un autre établissement.\nCombien d'heures donne-t-il ?`, current));
 
     if (val !== null) {
         const hours = parseFloat(val);
-        if (isNaN(hours) || hours < 0) return alert("Valeur invalide");
-        if (hours >= teacher.ors) return alert("Le CSD ne peut pas être supérieur ou égal à l'ORS total !");
+        if (isNaN(hours) || hours < 0) return (await uiAlert("Valeur invalide"));
+        if (hours >= teacher.ors) return (await uiAlert("Le CSD ne peut pas être supérieur ou égal à l'ORS total !"));
 
         teacher.csd = hours;
 
@@ -2180,12 +2179,12 @@ function setCSD(idx) {
         if (hours > 0) {
             const otherSubjects = DATA.subjects.filter(s => s !== teacher.subject);
             const listing = otherSubjects.map((s, i) => `${i + 1}. ${s}`).join('\n');
-            const destRaw = prompt(
+            const destRaw = (await uiPrompt(
                 `Destination du CSD de ${teacher.name} (${hours}h) :\n\n` +
                 `Laissez VIDE si le complément part vers un AUTRE ÉTABLISSEMENT (les heures sortent de la DHG).\n\n` +
                 `Sinon, saisissez le numéro de la discipline INTERNE qui reçoit ces heures (ex: le professeur de Lettres Classiques qui complète en Lettres Modernes) :\n\n` + listing,
                 teacher.csd_sub ? (otherSubjects.indexOf(teacher.csd_sub) + 1) : ''
-            );
+            ));
             if (destRaw !== null && destRaw.trim() !== '') {
                 const num = parseInt(destRaw.trim());
                 if (!isNaN(num) && num >= 1 && num <= otherSubjects.length) {
@@ -2193,7 +2192,7 @@ function setCSD(idx) {
                 } else if (DATA.subjects.includes(destRaw.trim())) {
                     teacher.csd_sub = destRaw.trim();
                 } else {
-                    alert("Discipline non reconnue : le CSD est considéré comme EXTERNE.");
+                    (await uiAlert("Discipline non reconnue : le CSD est considéré comme EXTERNE."));
                     teacher.csd_sub = "";
                 }
             } else {
@@ -2230,16 +2229,16 @@ function getCsdReceivedDetails(subject) {
         .map(t => ({ name: t.name, from: t.subject, hours: parseFloat(t.csd || 0) }));
 }
 
-function setDecharge(idx) {
+async function setDecharge(idx) {
     const teacher = DATA.teachers[idx];
     const current = teacher.decharge || 0;
     
-    const val = prompt(`Gérer les Décharges / Heures de Labo pour ${teacher.name}.\n\nCes heures sont PAYÉES mais ne sont PAS des heures de cours (face élèves).\nEx: Heure de Vaisselle, Cabinet, Syndical...\n\nVolume à déduire du temps de cours :`, current);
+    const val = (await uiPrompt(`Gérer les Décharges / Heures de Labo pour ${teacher.name}.\n\nCes heures sont PAYÉES mais ne sont PAS des heures de cours (face élèves).\nEx: Heure de Vaisselle, Cabinet, Syndical...\n\nVolume à déduire du temps de cours :`, current));
     
     if (val !== null) {
         const hours = parseFloat(val);
-        if (isNaN(hours) || hours < 0) return alert("Valeur invalide");
-        if (hours >= teacher.ors) return alert("La décharge ne peut pas dépasser l'ORS !");
+        if (isNaN(hours) || hours < 0) return (await uiAlert("Valeur invalide"));
+        if (hours >= teacher.ors) return (await uiAlert("La décharge ne peut pas dépasser l'ORS !"));
         
         teacher.decharge = hours;
         saveData();
@@ -2261,7 +2260,7 @@ function splitTeacher(idx) {
     // 1. Trouver les sous-matières
     const children = DATA.subjects.filter(s => DATA.subjectMeta[s].parent === teacher.subject);
     
-    if (children.length === 0) return alert("⚠️ Cette matière n'a aucune sous-matière rattachée (ex: UNSS, Section...) dans l'onglet 'Matières'.");
+    if (children.length === 0) return uiAlert("⚠️ Cette matière n'a aucune sous-matière rattachée (ex: UNSS, Section...) dans l'onglet 'Matières'.");
 
     currentSplitIdx = idx;
     
@@ -2321,7 +2320,7 @@ function confirmVentilation() {
         return closeSplitModal(); // Rien à faire
     }
     if (totalVentile > teacher.ors) {
-        alert(`⛔ Erreur : Vous essayez de ventiler ${totalVentile}h alors que le professeur n'a que ${teacher.ors}h sur cette ligne !`);
+        uiAlert(`⛔ Erreur : Vous essayez de ventiler ${totalVentile}h alors que le professeur n'a que ${teacher.ors}h sur cette ligne !`);
         return;
     }
 
@@ -2375,13 +2374,13 @@ function addTeacherToSubject(s) {
     if(document.getElementById('pilotage').classList.contains('active')) renderRHDisc(); 
 }
 function delT(i){ DATA.teachers.splice(i,1); renderRH(); saveData(); }
-function clearTeachers(){ if(confirm("Vider ?")) { DATA.teachers=[]; renderRH(); saveData(); } }
-function promptAddTeacher() { 
-    let s = prompt("Discipline ?"); 
+async function clearTeachers(){ if((await uiConfirm("Vider ?"))) { DATA.teachers=[]; renderRH(); saveData(); } }
+async function promptAddTeacher() { 
+    let s = (await uiPrompt("Discipline ?")); 
     if(!s) return; 
 
     if(!DATA.subjects.includes(s)) { 
-        if(confirm("La matière '" + s + "' n'existe pas. Voulez-vous la créer ?")) { 
+        if((await uiConfirm("La matière '" + s + "' n'existe pas. Voulez-vous la créer ?"))) { 
             // 1. On ajoute le nom
             DATA.subjects.push(s); 
             
@@ -2457,10 +2456,10 @@ function importRH(input) {
                     cnt++;
                 }
             });
-            alert(`${cnt} importés`); renderRH(); saveData();
+            uiAlert(`${cnt} importés`); renderRH(); saveData();
         } catch (err) {
             console.error(err); // J'ai ajouté ceci pour voir l'erreur précise dans la console (F12) au cas où
-            alert("Erreur lors de l'import");
+            uiAlert("Erreur lors de l'import");
         }
         input.value = '';
     };
@@ -2713,7 +2712,7 @@ function exportCurrentPage(type) {
         // A. Sous-vue "Par Enseignant" (Cartes visuelles)
         if (typeof currentRepartitionView !== 'undefined' && currentRepartitionView === 'profs') {
             if (type === 'excel') {
-                alert("⛔ Export Excel impossible sur la vue 'Cartes Enseignants'.\n\nCette vue est graphique. Utilisez l'export PDF pour imprimer les fiches, ou passez en vue 'Par Matière' pour un export Excel.");
+                uiAlert("⛔ Export Excel impossible sur la vue 'Cartes Enseignants'.\n\nCette vue est graphique. Utilisez l'export PDF pour imprimer les fiches, ou passez en vue 'Par Matière' pour un export Excel.");
                 return;
             }
             if (type === 'pdf') {
@@ -2789,7 +2788,7 @@ function exportCurrentPage(type) {
         }
         // Cas 4 : Rien à exporter
         else {
-            alert("Rien à exporter sur cette vue.");
+            uiAlert("Rien à exporter sur cette vue.");
             return;
         }
         
@@ -3629,7 +3628,7 @@ function generateProPDF(section, title, filename, customOrientation, customForma
         else if (section === 'structure') sourceElem = document.getElementById('structure-table');
         else if (section === 'matieres') sourceElem = document.getElementById('subjects-table');
 
-        if (!sourceElem && section !== 'dashboard') { alert("Rien à exporter."); return; }
+        if (!sourceElem && section !== 'dashboard') { uiAlert("Rien à exporter."); return; }
 
         if (section === 'dashboard') {
              // (Code dashboard inchangé...)
@@ -4376,7 +4375,7 @@ function saveDechargeDetails() {
     
     // Vérification de cohérence avant modification
     if ((valInt + valExt) > t.ors) {
-        alert("Attention : Le total des décharges dépasse l'ORS du professeur !");
+        uiAlert("Attention : Le total des décharges dépasse l'ORS du professeur !");
         return;
     }
     
@@ -4398,15 +4397,15 @@ function saveDechargeDetails() {
     currentDechIdx = -1;
 }
 
-function setBMP(idx) {
+async function setBMP(idx) {
     const t = DATA.teachers[idx];
     const current = t.bmp || 0;
     
-    const val = prompt(`Gérer BMP / CSR pour ${t.name}.\n\nSaisissez le volume horaire de ce bloc.\n(Cela remplacera automatiquement la valeur de l'ORS).`, current);
+    const val = (await uiPrompt(`Gérer BMP / CSR pour ${t.name}.\n\nSaisissez le volume horaire de ce bloc.\n(Cela remplacera automatiquement la valeur de l'ORS).`, current));
     
     if (val !== null) {
         const hours = parseFloat(val);
-        if (isNaN(hours) || hours < 0) return alert("Valeur invalide");
+        if (isNaN(hours) || hours < 0) return (await uiAlert("Valeur invalide"));
         
         t.bmp = hours;
         
@@ -4960,9 +4959,9 @@ function renderEDS() {
 }
 
 // FONCTION DE BASCULEMENT (Transfert)
-function transferEDS(from, to) {
-    if(DATA.eds[from].length === 0) return alert("Rien à transférer !");
-    if(!confirm(`Voulez-vous copier la structure des EDS de ${from} vers ${to} ?\n(Les effectifs seront remis à 0, mais les groupes et noms seront conservés)`)) return;
+async function transferEDS(from, to) {
+    if(DATA.eds[from].length === 0) return (await uiAlert("Rien à transférer !"));
+    if(!(await uiConfirm(`Voulez-vous copier la structure des EDS de ${from} vers ${to} ?\n(Les effectifs seront remis à 0, mais les groupes et noms seront conservés)`))) return;
 
     DATA.eds[from].forEach(source => {
         // On vérifie si l'EDS n'existe pas déjà dans la cible
@@ -4977,7 +4976,7 @@ function transferEDS(from, to) {
     });
     saveData();
     renderEDS();
-    alert("✅ Structure transférée ! Pensez à ajuster les effectifs et les volumes horaires.");
+    (await uiAlert("✅ Structure transférée ! Pensez à ajuster les effectifs et les volumes horaires."));
 }
 
 function updEDS(lvl, idx, field, val) {
@@ -4991,8 +4990,8 @@ function updEDS(lvl, idx, field, val) {
     calculateRecap();
 }
 
-function delEDS(lvl, idx) {
-    if(confirm("Supprimer cet enseignement de spécialité ?")) {
+async function delEDS(lvl, idx) {
+    if((await uiConfirm("Supprimer cet enseignement de spécialité ?"))) {
         // On retire l'élément du tableau correspondant (1ere ou Term)
         DATA.eds[lvl].splice(idx, 1);
         
@@ -6230,10 +6229,10 @@ function calculateQualityScore(sData) {
     return Math.min(100, Math.max(0, finalScore));
 }
 
-function saveCurrentScenario() {
-    const name = prompt("Nom du scénario ? (ex: Scénario A - Marge 3ème)");
+async function saveCurrentScenario() {
+    const name = (await uiPrompt("Nom du scénario ? (ex: Scénario A - Marge 3ème)"));
     if (!name) return;
-    const notes = prompt("Notes stratégiques / Commentaires ? (Optionnel)", "");
+    const notes = (await uiPrompt("Notes stratégiques / Commentaires ? (Optionnel)", ""));
     
     const scenarios = getScenarios();
     const currentConso = parseFloat(document.getElementById('dash-conso')?.innerText) || 0;
@@ -6287,8 +6286,8 @@ function setBaselineScenario(id) {
     renderScenariosTable();
 }
 
-function deleteScenario(id) {
-    if (!confirm("Supprimer ce scénario ?")) return;
+async function deleteScenario(id) {
+    if (!(await uiConfirm("Supprimer ce scénario ?"))) return;
     let scenarios = getScenarios();
     scenarios = scenarios.filter(s => s.id !== id);
     syncScenarios(scenarios);
@@ -6301,8 +6300,8 @@ function deleteScenario(id) {
     renderScenariosTable();
 }
 
-function loadScenario(id) {
-    if (!confirm("Attention : Charger ce scénario remplacera vos données actuelles. Continuer ?")) return;
+async function loadScenario(id) {
+    if (!(await uiConfirm("Attention : Charger ce scénario remplacera vos données actuelles. Continuer ?"))) return;
     const scenarios = getScenarios();
     const found = scenarios.find(s => s.id === id);
     if (found) {
@@ -6310,12 +6309,12 @@ function loadScenario(id) {
         DATA._scenarios = scenarios;
         saveData();
         updateAllAfterStateChange();
-        alert("✅ Scénario chargé !");
+        (await uiAlert("✅ Scénario chargé !"));
     }
 }
 
-function clearScenarios() {
-    if (!confirm("Voulez-vous réinitialiser tous les scénarios comparatifs ?")) return;
+async function clearScenarios() {
+    if (!(await uiConfirm("Voulez-vous réinitialiser tous les scénarios comparatifs ?"))) return;
     localStorage.removeItem('DHG_Scenarios');
     if (DATA) { delete DATA._scenarios; saveData(); }
     localStorage.removeItem('DHG_Baseline_Scenario_ID');
@@ -6444,7 +6443,7 @@ function renderScenariosTable() {
 // --- EXPORT PDF CA ---
 function exportScenariosPDF() {
     const scenarios = getScenarios();
-    if (scenarios.length === 0) return alert("Aucun scénario à exporter.");
+    if (scenarios.length === 0) return uiAlert("Aucun scénario à exporter.");
     
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: 'landscape', format: 'a4' });
@@ -6492,7 +6491,7 @@ function exportScenariosPDF() {
 function openComparisonModal() {
     const scenarios = getScenarios();
     if (scenarios.length < 2) {
-        return alert("Veuillez enregistrer au moins 2 scénarios pour pouvoir les comparer.");
+        return uiAlert("Veuillez enregistrer au moins 2 scénarios pour pouvoir les comparer.");
     }
     
     const selectA = document.getElementById('compare-select-a');
@@ -6569,12 +6568,12 @@ function renderComparisonResult() {
     }).join('');
 }
 // --- GÉNÉRATEUR DE STRUCTURE INITIALE AUTO ---
-function autoInitializeStructure() {
-    if (!confirm("Voulez-vous écraser la structure actuelle et la générer automatiquement à partir de vos effectifs d'élèves ?")) return;
+async function autoInitializeStructure() {
+    if (!(await uiConfirm("Voulez-vous écraser la structure actuelle et la générer automatiquement à partir de vos effectifs d'élèves ?"))) return;
     
     let updated = false;
-    DATA.structure.forEach(lvl => {
-        const val = prompt(`Saisissez l'effectif d'élèves total estimé pour le niveau : ${lvl.level}`, lvl.students || 0);
+    for (const lvl of DATA.structure) {
+        const val = (await uiPrompt(`Saisissez l'effectif d'élèves total estimé pour le niveau : ${lvl.level}`, lvl.students || 0));
         if (val !== null) {
             const students = parseInt(val) || 0;
             const threshold = getThresholdLimit(lvl.level, DATA.type);
@@ -6584,13 +6583,13 @@ function autoInitializeStructure() {
             lvl.div = divisions;
             updated = true;
         }
-    });
+    }
     
     if (updated) {
         generateClasses(false);
         saveData();
         updateAllAfterStateChange();
-        alert("✅ Structure initiale générée automatiquement avec succès !");
+        (await uiAlert("✅ Structure initiale générée automatiquement avec succès !"));
     }
 }
 
@@ -6660,7 +6659,7 @@ function renderPPSummaryTable() {
 // --- GÉNÉRATEUR DE FICHE DE SERVICE INDIVIDUELLE PDF ---
 function exportTeacherServicePDF(tIdx) {
     const p = DATA.teachers[tIdx];
-    if (!p) return alert("Enseignant introuvable.");
+    if (!p) return uiAlert("Enseignant introuvable.");
     
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();
@@ -7310,12 +7309,12 @@ function proposeScenariosAuto() {
     if (crees > 0) {
         syncScenarios(existants);
         renderScenariosTable();
-        alert(`🤖 ${crees} scénario(s) proposé(s) d'après l'analyse de votre répartition :\n\n${resume.join('\n\n')}\n\nLes justifications détaillées sont dans les notes de chaque scénario.`);
+        uiAlert(`🤖 ${crees} scénario(s) proposé(s) d'après l'analyse de votre répartition :\n\n${resume.join('\n\n')}\n\nLes justifications détaillées sont dans les notes de chaque scénario.`);
     } else {
         const pts = [];
         if (diag.fractionalSlots.length === 0) pts.push("aucune barrette fractionnaire");
         if (diag.niveauxSansMarge.length === 0) pts.push("tous les niveaux ont de la marge");
         if (diag.margeStructure >= MARGE_MIN && diag.margeStructure <= MARGE_MAX) pts.push(`marge de structure saine (${diag.margeStructure.toFixed(1)}h)`);
-        alert("🤖 Aucune nouvelle proposition : " + (pts.join(', ') || "les scénarios proposés existent déjà") + ".");
+        uiAlert("🤖 Aucune nouvelle proposition : " + (pts.join(', ') || "les scénarios proposés existent déjà") + ".");
     }
 }
