@@ -1601,6 +1601,18 @@ function autoDispatchServices() {
         if (!DATA.assignments) DATA.assignments = {};
     const allPrefixes = typeof getAllUniquePrefixes === 'function' ? getAllUniquePrefixes() : DATA.structure.map(l => getLevelPrefix(l.level));
 
+    // CSD posés par un dispatch précédent (csdAuto) : recalculés. CSD saisis à la main : conservés.
+    const unknownCsd = DATA.teachers.filter(t => (parseFloat(t.csd) || 0) > 0 && !t.csd_sub && t.csdAuto === undefined && !isHorsDHG(t));
+    if (unknownCsd.length > 0 && confirm(`${unknownCsd.length} CSD déjà présent(s), d'origine inconnue :\n`
+        + unknownCsd.map(t => `- ${t.name} : ${t.csd} h`).join('\n')
+        + `\n\nOK : ils viennent d'un dispatch précédent, les recalculer.\nAnnuler : ils ont été saisis à la main, les conserver.`)) {
+        unknownCsd.forEach(t => { t.csdAuto = parseFloat(t.csd) || 0; });
+    }
+    DATA.teachers.forEach(t => {
+        t.csd = Math.max(0, (parseFloat(t.csd) || 0) - (parseFloat(t.csdAuto) || 0));
+        t.csdAuto = 0;
+    });
+
     // Réinitialiser les affectations de cours (on garde les PP et les forfaits niveau / établissement)
     const ppKeys = Object.keys(DATA.assignments).filter(k => DATA.assignments[k].isPP);
     const isForfait = k => k.startsWith('ETAB_') || DATA.structure.some(l => k.startsWith(l.level + '_'));
@@ -1771,22 +1783,18 @@ function autoDispatchServices() {
     const csdOutList = [];
     DATA.teachers.forEach((t, idx) => {
         if (isHorsDHG(t)) return;
-        const baseORS = (parseFloat(t.ors) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
+        // Le CSD manuel est déduit du service : t.csd ne contient plus que lui à ce stade
+        const baseORS = (parseFloat(t.ors) || 0) - t.csd - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
         const load = teacherLoad[idx] || 0;
+        t.hsa = 0;
         if (load > baseORS + 0.05) {
             t.hsa = Math.round((load - baseORS) * 2) / 2;
-            t.csd = 0;
             hsaList.push(`${t.name} (${t.subject} : +${t.hsa.toFixed(1)}h HSA)`);
-        } else {
-            t.hsa = 0;
-            if (baseORS > 0 && load < baseORS - 0.05) {
-                const autoCsd = Math.round((baseORS - load) * 2) / 2;
-                if (!t.csd || t.csd === 0) t.csd = autoCsd;
-                csdOutList.push(`<li><strong>${t.name}</strong> (${t.subject}) : ${(t.csd || autoCsd).toFixed(1)} h en CSD sortant</li>`);
-            } else if (!t.csd) {
-                t.csd = 0;
-            }
+        } else if (baseORS > 0 && load < baseORS - 0.05) {
+            t.csdAuto = Math.round((baseORS - load) * 2) / 2;
+            t.csd += t.csdAuto;
         }
+        if (t.csd > 0) csdOutList.push(`<li><strong>${escHtml(t.name)}</strong> (${escHtml(t.subject)}) : ${t.csd.toFixed(1)} h en CSD sortant</li>`);
     });
 
     saveData();
@@ -2888,6 +2896,7 @@ async function setCSD(idx) {
         if (hours >= teacher.ors) return (await uiAlert("Le CSD ne peut pas être supérieur ou égal à l'ORS total !"));
 
         teacher.csd = hours;
+        teacher.csdAuto = 0; // saisi à la main : le dispatch le conserve
 
         // Destination du CSD : interne (vers une autre discipline de l'établissement) ou externe
         if (hours > 0) {
@@ -6322,6 +6331,17 @@ function extraTotal(ex) {
     return ex ? (parseFloat(ex.hp) || 0) + (parseFloat(ex.hsa) || 0) : 0;
 }
 
+// Total saisi en Ventilation sans détail : s'il couvre exactement tout le besoin de la matière, le détail s'en déduit
+function getFullNeedCells(sub, total, data = DATA) {
+    const meta = data.subjectMeta?.[sub];
+    const cells = {};
+    if (meta?.mode === 'level') {
+        data.structure.forEach(l => { const h = parseFloat(meta.volLevel?.[l.level]) || 0; if (h > 0) cells[l.level] = h; });
+    }
+    const sum = Object.values(cells).reduce((a, h) => a + h, 0);
+    return sum > 0 && Math.abs(sum - total) < 0.01 ? cells : {};
+}
+
 // Heures d'autres matières confiées à un professeur : { matière: { total, cells } }
 function getGuestServices(tIdx, data = DATA) {
     const t = (data.teachers || [])[tIdx];
@@ -6329,7 +6349,8 @@ function getGuestServices(tIdx, data = DATA) {
     if (!t) return out;
     Object.keys(t.extraHours || {}).forEach(sub => {
         if (sub === t.subject) return;
-        out[sub] = { total: extraTotal(t.extraHours[sub]), cells: { ...(t.extraHours[sub].cells || {}) } };
+        const ex = t.extraHours[sub], total = extraTotal(ex);
+        out[sub] = { total, cells: { ...(ex.cells || getFullNeedCells(sub, total, data)) } };
     });
     Object.keys(data.assignments || {}).forEach(k => {
         if (data.assignments[k] !== t.name || !k.includes('|') || k.endsWith('|PP')) return;
@@ -6403,12 +6424,16 @@ function setServiceHours(tIdx, sub, colId, val) {
     }
 
     const isEtab = DATA.subjectMeta[sub]?.mode === 'etab';
-    const cells = isEtab ? null : (getGuestServices(tIdx)[sub]?.cells || {});
+    const guest = getGuestServices(tIdx)[sub] || { total: 0, cells: {} };
+    const cells = isEtab ? null : guest.cells;
+    const sumCells = () => Object.values(cells).reduce((a, h) => a + (parseFloat(h) || 0), 0);
+    let free = 0; // heures du total pas encore détaillées par classe ou niveau
     if (cells) {
+        free = Math.max(0, guest.total - sumCells() - Math.max(0, hours - (parseFloat(cells[colId]) || 0)));
         if (hours > 0) cells[colId] = hours;
         else delete cells[colId];
     }
-    const total = cells ? Object.values(cells).reduce((a, h) => a + (parseFloat(h) || 0), 0) : hours;
+    const total = cells ? sumCells() + free : hours;
     const oldHsa = parseFloat(t.extraHours?.[sub]?.hsa) || 0;
 
     // La saisie manuelle prend le relais du marqueur posé par le dispatch
