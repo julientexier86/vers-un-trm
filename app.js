@@ -1585,6 +1585,102 @@ function renameSubject(oldName, newName) {
 // ------------------------------------------------------------------------------------------------
 // VUE PILOTAGE (DISCIPLINE) - Double-valence & Complément de service interne
 // ------------------------------------------------------------------------------------------------
+function autoDispatchServices() {
+    if (!DATA || !DATA.structure || !DATA.teachers) return;
+    if (!confirm("Lancer le dispatch automatique des services ?\n\n• Chaque classe est attribuée en bloc (jamais coupée)\n• Les titulaires sont chargés jusqu'à ORS + 2 HSA max\n• Le reliquat est identifié en postes BMP")) return;
+
+    if (!DATA.assignments) DATA.assignments = {};
+    const allPrefixes = typeof getAllUniquePrefixes === 'function' ? getAllUniquePrefixes() : DATA.structure.map(l => getLevelPrefix(l.level));
+
+    // Réinitialiser les affectations de cours (on garde les PP)
+    Object.keys(DATA.assignments).forEach(k => {
+        if (!k.endsWith('|PP')) delete DATA.assignments[k];
+    });
+
+    const bmpReport = {};
+    const teacherLoad = {};
+    DATA.teachers.forEach((t, idx) => { teacherLoad[idx] = 0; });
+
+    DATA.subjects.forEach(s => {
+        const m = DATA.subjectMeta?.[s];
+        if (!m || m.isEds || m.mode !== 'div') return;
+
+        // 1. Collecter les classes entières pour cette matière
+        const classBlocks = [];
+        DATA.structure.forEach((lvl, lIdx) => {
+            if (m.levels && !m.levels.includes(lvl.level)) return;
+            const prefix = allPrefixes[lIdx];
+            for (let i = 0; i < (lvl.div || 0); i++) {
+                const c = `${prefix}${String.fromCharCode(65 + i)}`;
+                const isOv = DATA.classOverrides?.[c]?.[s];
+                const cfg = isOv || DATA.levelConfig?.[lvl.level]?.[s];
+                if (!cfg) continue;
+                const hrs = ((parseFloat(cfg.base) || 0) + (parseFloat(cfg.marge) || 0)) * (parseFloat(cfg.coef) || 1);
+                if (hrs > 0) classBlocks.push({ classId: c, hrs });
+            }
+        });
+
+        // Trier par volume décroissant (First-Fit Decreasing)
+        classBlocks.sort((a, b) => b.hrs - a.hrs);
+
+        // 2. Titulaires disponibles (hors Documentation / BMP)
+        const profs = DATA.teachers
+            .map((t, idx) => {
+                const expectedORS = (parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
+                return { t, idx, expectedORS, maxCap: expectedORS + 2.0 };
+            })
+            .filter(p => p.t.subject === s && !isHorsDHG(p.t) && !/bmp/i.test(p.t.status || ''));
+
+        classBlocks.forEach(blk => {
+            // Priorité : prof qui n'a pas encore atteint son ORS, puis prof qui a de la marge jusqu'à +2 HSA
+            let chosen = profs.find(p => (teacherLoad[p.idx] + blk.hrs) <= p.expectedORS + 0.01);
+            if (!chosen) {
+                chosen = profs.find(p => (teacherLoad[p.idx] + blk.hrs) <= p.maxCap + 0.01);
+            }
+            if (chosen) {
+                DATA.assignments[`${blk.classId}|${s}`] = chosen.t.name;
+                teacherLoad[chosen.idx] += blk.hrs;
+            } else {
+                if (!bmpReport[s]) bmpReport[s] = { hours: 0, classes: [] };
+                bmpReport[s].hours += blk.hrs;
+                bmpReport[s].classes.push(`${DATA.classNames?.[blk.classId] || blk.classId} (${blk.hrs.toFixed(1)}h)`);
+            }
+        });
+    });
+
+    // Mettre à jour les HSA calculées (plafonnées à 2h)
+    DATA.teachers.forEach((t, idx) => {
+        if (isHorsDHG(t)) return;
+        const expectedORS = (parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
+        const load = teacherLoad[idx] || 0;
+        t.hsa = load > expectedORS ? Math.min(2, Math.round((load - expectedORS) * 2) / 2) : 0;
+    });
+
+    saveData();
+    if (typeof renderRepartition === 'function') renderRepartition();
+    if (typeof renderRH === 'function') renderRH();
+    if (typeof renderRHDisc === 'function') renderRHDisc();
+    if (typeof calculateRecap === 'function') calculateRecap();
+
+    const reportEl = document.getElementById('auto-dispatch-bmp-report');
+    if (reportEl) {
+        const entries = Object.entries(bmpReport);
+        if (entries.length === 0) {
+            reportEl.innerHTML = `<div style="padding:12px 16px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-size:0.88rem;">
+                ✅ <strong>Dispatch terminé :</strong> Toutes les classes sont couvertes par les titulaires (dans la limite de ORS + 2 HSA). Aucun BMP nécessaire !
+            </div>`;
+        } else {
+            const totalBmp = entries.reduce((a, [, v]) => a + v.hours, 0);
+            reportEl.innerHTML = `<div style="padding:14px 16px; background:#fff7ed; border:1px solid #fdba74; border-radius:8px; color:#9a3412; font-size:0.86rem;">
+                <div style="font-weight:700; margin-bottom:6px;">📢 Postes / Heures à pourvoir en BMP (${totalBmp.toFixed(1)} h — ${(totalBmp / 18).toFixed(2)} ETP)</div>
+                <ul style="margin:0; padding-left:18px;">
+                    ${entries.map(([sub, data]) => `<li><strong>${sub}</strong> : ${data.hours.toFixed(1)} h non couvertes → ${data.classes.join(', ')}</li>`).join('')}
+                </ul>
+            </div>`;
+        }
+    }
+}
+
 function isHorsDHG(t) {
     return /document/i.test(t?.subject || '') || /documentaliste/i.test(t?.status || '');
 }
