@@ -2018,7 +2018,7 @@ function renderRHDisc() {
                 }
             });
             return { ...t, idx: idx, assignedInSub: assignedHrs };
-        }).filter(t => t.subject === sub || t.assignedInSub > 0 || (t.csd_sub === sub && (t.csd || 0) > 0));
+        }).filter(t => t.subject === sub || t.assignedInSub > 0 || (t.csd_sub === sub && (t.csd || 0) > 0) || (Array.isArray(t.extraSubjects) && t.extraSubjects.includes(sub)));
         
         const hp = apports[sub] ? apports[sub].hp : 0;
         const hsa = apports[sub] ? apports[sub].hsa : 0;
