@@ -93,6 +93,48 @@
       SUMIFS: (r, ...p) => r.reduce((t, x, i) => t + (typeof x === "number" && tous(p, i) ? x : 0), 0),
       MATCH: (v, r) => { const i = r.indexOf(v); return i < 0 ? ERR : i + 1; }, INDEX: (r, i) => (i === ERR ? ERR : r[i - 1])
     };
+    // Petit analyseur de formules : la page interdit l'évaluation de code (Content-Security-Policy)
+    const evaluer = (texte, feuille) => {
+      const jetons = texte.match(/"[^"]*"|(?:'(?:[^']|'')+'!)?\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?|[A-Z]+(?=\()|\d+(?:\.\d+)?|<>|<=|>=|[-+*\/=<>(),]/g) || [];
+      let i = 0;
+      const num = x => (x === undefined || x === "" ? 0 : x);
+      const lireRef = j => {
+        const m = j.match(/^(?:'((?:[^']|'')+)'!)?(.*)$/), f = m[1] ? m[1].replace(/''/g, "'") : feuille, p = m[2].replace(/\$/g, "");
+        if (!p.includes(":")) { const x = val(f, p); return x === undefined ? 0 : x; }
+        const d = XLSX.utils.decode_range(p), out = [];
+        for (let r = d.s.r; r <= d.e.r; r++) for (let c = d.s.c; c <= d.e.c; c++) out.push(val(f, XLSX.utils.encode_cell({ r, c })));
+        return out;
+      };
+      const atome = () => {
+        const j = jetons[i++];
+        if (j === undefined) throw new Error("Formule incomplète : " + texte);
+        if (j === "-") return -num(atome());
+        if (j === "+") return atome();
+        if (j === "(") { const v = comparer(); i++; return v; }
+        if (j[0] === '"') return j.slice(1, -1);
+        if (/^\d/.test(j)) return parseFloat(j);
+        if (jetons[i] === "(") {
+          const args = []; i++;
+          while (jetons[i] !== ")") { args.push(comparer()); if (jetons[i] === ",") i++; else if (jetons[i] === undefined) throw new Error("Formule incomplète : " + texte); }
+          i++;
+          if (!F[j]) throw new Error("Fonction inconnue : " + j);
+          return F[j](...args);
+        }
+        return lireRef(j);
+      };
+      const calc = (a, op, b) => (a === ERR || b === ERR ? ERR : op === "*" ? num(a) * num(b) : op === "/" ? num(a) / num(b) : op === "+" ? num(a) + num(b) : num(a) - num(b));
+      const produit = () => { let a = atome(); while (jetons[i] === "*" || jetons[i] === "/") { const op = jetons[i++]; a = calc(a, op, atome()); } return a; };
+      const somme = () => { let a = produit(); while (jetons[i] === "+" || jetons[i] === "-") { const op = jetons[i++]; a = calc(a, op, produit()); } return a; };
+      const comparer = () => {
+        const a = somme(), op = jetons[i];
+        if (!["=", "<>", "<", ">", "<=", ">="].includes(op)) return a;
+        i++; const b = somme();
+        return op === "=" ? a === b : op === "<>" ? a !== b : op === "<" ? a < b : op === ">" ? a > b : op === "<=" ? a <= b : a >= b;
+      };
+      const v = comparer();
+      if (i < jetons.length) throw new Error("Formule non reconnue : " + texte);
+      return v;
+    };
     const val = (feuille, ref) => {
       const cel = par[feuille]?.[ref];
       if (!cel || cel.t === "z") return undefined;
@@ -100,16 +142,7 @@
       const cle = feuille + "!" + ref;
       if (encours.has(cle)) throw new Error("Référence circulaire : " + cle);
       encours.add(cle);
-      const js = cel.f.split(/("[^"]*")/).map((m, i) => i % 2 ? m : m
-        .replace(/<>/g, "!=").replace(/(^|[^<>!=])=(?!=)/g, "$1==")).join("")
-        .replace(/("[^"]*")|(?:'((?:[^']|'')+)'!)?\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?/g, (m, txt, f, c1, l1, c2, l2) => {
-          if (txt) return m;
-          const nom = JSON.stringify(f ? f.replace(/''/g, "'") : feuille);
-          return c2 ? `R(${nom},"${c1}${l1}:${c2}${l2}")` : `V(${nom},"${c1}${l1}")`;
-        }).replace(/\b(SUMIFS|SUM|MAX|IFERROR|IF|COUNTIFS|COUNTIF|MATCH|INDEX)\(/g, "F.$1(");
-      const R = (f, p) => { const d = XLSX.utils.decode_range(p), out = []; for (let r = d.s.r; r <= d.e.r; r++) for (let c = d.s.c; c <= d.e.c; c++) out.push(val(f, XLSX.utils.encode_cell({ r, c }))); return out; };
-      const V = (f, r) => { const x = val(f, r); return x === undefined ? 0 : x; };
-      const v = new Function("F", "V", "R", "return (" + js + ")")(F, V, R);
+      const v = evaluer(cel.f, feuille);
       encours.delete(cle);
       if (typeof v === "number" && Number.isFinite(v)) { cel.v = Math.round(v * 1e6) / 1e6; cel.t = "n"; }
       else { cel.v = typeof v === "string" ? v : ""; cel.t = "s"; cel.f = cel.f; }
@@ -397,18 +430,200 @@
     return XLSX.CFB.write(zip, { fileType: "zip", type: "array", compression: true });
   }
 
-  window.exportClasseurDHG = function () {
+  // ================================================================================================
+  // CLASSEUR « VENTILATION » : gabarit du collège (vendor/modele-trm.xlsx) rempli avec les données
+  // Onglets DGE, Structure, Répartition, TRM, Rep services ; mise en forme et formules du gabarit conservées.
+  // ================================================================================================
+  const NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+  // Discipline : colonne « Répartition », ligne « TRM », colonnes « Rep services »
+  const GABARIT = [
+    ["LCA Latin", "D", 13, ["C"]], ["Français", "F", 14, ["D", "E", "F"]], ["LV2 Allemand", "H", 15, ["G"]], ["LV1 Anglais", "J", 16, ["H", "I", "J"]],
+    ["LV2 Espagnol", "L", 17, ["K", "L"]], ["Hist-Géo", "N", 18, ["M", "N", "O"]], ["Maths", "P", 19, ["P", "Q", "R", "S"]], ["Techno", "R", 20, ["T"]],
+    ["Phys-Chi", "T", 21, ["U", "V"]], ["SVT", "V", 22, ["W", "X"]], ["Education Musicale", "X", 23, ["Y"]], ["Arts Plast.", "Z", 24, ["Z"]], ["EPS", "AB", 25, ["AA", "AB", "AC"]]
+  ];
+  const rond = x => Math.round(x * 100) / 100;
+
+  // Valeurs à écrire : { onglet: { cellule: nombre | texte | "=formule" } }. Lève une erreur si le gabarit est trop petit.
+  function remplirGabarit() {
+    const V = { DGE: {}, Structure: {}, "Répartition": {}, TRM: {}, "Rep services": {} };
+    const R = V["Répartition"], T = V.TRM, P = V["Rep services"], meta = s => DATA.subjectMeta[s] || {};
+    const niveaux = DATA.structure;
+    if (niveaux.length !== 4 || niveaux.some(l => nb(l.div) > 4)) throw new Error("le modèle prévoit quatre niveaux et quatre divisions par niveau");
+    const connues = GABARIT.map(g => g[0]), besoins = calculateNeeds();
+    const racine = s => (connues.includes(s) ? s : connues.includes(meta(s).parent) ? meta(s).parent : null);
+    const horsModele = DATA.subjects.filter(s => nb(besoins[s]) > 0 && !racine(s) && !/ulis/i.test(s) && !/unss/i.test(s));
+    if (horsModele.length) throw new Error("disciplines absentes du modèle : " + horsModele.join(", "));
+
+    V.DGE.C4 = nb(DATA.config.hp); V.DGE.C5 = nb(DATA.config.hsa);
+    if (DATA.config.note) V.DGE.A15 = DATA.config.note;
+
+    const lRep = [3, 11, 19, 27], lSer = [3, 9, 15, 21], classes = niveaux.map(l => Array.from({ length: nb(l.div) }, (_, i) => getLevelPrefix(l.level) + String.fromCharCode(65 + i)));
+    niveaux.forEach((l, n) => {
+      const eleves = nb(l.students), div = nb(l.div);
+      V.Structure["B" + (8 + 3 * n)] = eleves; V.Structure["B" + (10 + 3 * n)] = eleves; V.Structure["C" + (10 + 3 * n)] = div;
+      classes[n].forEach((c, i) => {
+        R["B" + (lRep[n] + i)] = P["B" + (lSer[n] + i)] = DATA.classNames?.[c] || c;
+        R["C" + (lRep[n] + i)] = Math.floor(eleves / div) + (i >= div - (eleves % div) ? 1 : 0); // effectif moyen, le total du niveau est exact
+      });
+    });
+
+    // ----- Besoins par classe -----
+    const autres = {}, partiel = {}; // partiel[matière][niveau] : ouverte dans une partie des classes, donc en ligne « Autre »
+    DATA.subjects.forEach(s => {
+      const g = GABARIT.find(x => x[0] === racine(s)); if (!g || !(nb(besoins[s]) > 0) || /unss/i.test(s)) return;
+      const col = g[1], plus = (cel, h) => { if (h > 0) R[cel] = rond((R[cel] || 0) + h); };
+      if (meta(s).mode === "etab") { autres[col] = (autres[col] || 0) + nb(meta(s).etab); return; }
+      let ecrit = 0;
+      niveaux.forEach((l, n) => {
+        if (meta(s).mode === "level") { const h = nb(meta(s).volLevel?.[l.level]); plus(col + (lRep[n] + 5), h); ecrit += h; return; }
+        const h = classes[n].map(c => (meta(s).levels && !meta(s).levels.includes(l.level) ? 0 : getHoursForClassSubject(c, l.level, s)));
+        const actives = h.filter(x => x > 0).length;
+        (partiel[s] = partiel[s] || {})[n] = actives > 0 && actives < h.length;
+        h.forEach((x, i) => plus(col + (partiel[s][n] ? lRep[n] + 5 : lRep[n] + i), x));
+        ecrit += h.reduce((a, b) => a + b, 0);
+      });
+      if (Math.abs(nb(besoins[s]) - ecrit) > 0.01) autres[col] = (autres[col] || 0) + nb(besoins[s]) - ecrit; // barrettes
+    });
+    Object.keys(autres).forEach(c => { R[c + 39] = rond(autres[c]); });
+    const ulis = DATA.subjects.find(s => /ulis/i.test(s) && nb(besoins[s]) > 0), unss = DATA.subjects.find(s => /unss/i.test(s) && nb(besoins[s]) > 0);
+    if (ulis) R.AD39 = nb(besoins[ulis]);
+    if (unss) R.AB40 = nb(besoins[unss]);
+
+    // ----- Moyens et services -----
+    const cumul = {}, ajoute = (cle, x) => { if (x) cumul[cle] = rond((cumul[cle] || 0) + x); }, notes = {}, places = {};
+    const note = (l, t) => { (notes[l] = notes[l] || []).push(t); };
+    const court = t => t.name.split(" ").filter(m => m === m.toUpperCase()).slice(0, /^(BENOIST|LE|LA|DE|DU)\b/.test(t.name) ? 2 : 1).join(" ") || t.name;
+    DATA.teachers.forEach((t, idx) => {
+      const fait = getGlobalTeacherService(idx), ors = nb(t.ors);
+      if (isHorsDHG(t) || (fait <= 0 && ors - nb(t.csd) <= 0)) return;
+      const ara = nb(t.dech_ext), csd = t.csd_sub ? 0 : nb(t.csd), labo = nb(t.decharge);
+      if (/ulis/i.test(t.subject)) { R.AD43 = (R.AD43 || 0) + 1; R.AD53 = (R.AD53 || 0) + ors; if (csd) ajoute("AD56", csd); return; }
+      const autresMat = getGuestServices(idx);
+      const latin = autresMat["LCA Latin"]?.total || 0, classique = t.subject === "LCA Latin" || latin > 0;
+      const g = GABARIT.find(x => x[0] === (classique ? "LCA Latin" : racine(t.subject)));
+      if (!g) throw new Error("discipline absente du modèle : " + t.subject);
+      const [, col, lT, cols] = g;
+      // Support : poste (agrégé, certifié, EPS) ou moyen provisoire
+      const bmp = /bmp|csr/i.test(t.status || "") || ors <= 9;
+      if (bmp) { ajoute(col + 58, ors - csd); }
+      else {
+        const max = g[0] === "EPS" ? (/agr/i.test(t.status || "") ? 17 : 20) : /agr/i.test(t.status || "") || ors === 15 ? 15 : 18;
+        ajoute(col + (g[0] === "EPS" ? 50 : max === 15 ? 48 : 49), 1);
+        if (max - ors > 0) { ajoute("TRM!N" + lT, max - ors); note(lT, `TP ${court(t)} ${rond(max - ors)}h`); }
+        if (csd) { ajoute(col + 56, csd); note(lT, `CSD ${court(t)} ${csd}h`); }
+      }
+      if (ara) { ajoute("TRM!O" + lT, ara); note(lT, `ARA ${court(t)} ${ara}h`); }
+      // Lettres classiques : le service fait en lettres modernes passe d'une ligne à l'autre
+      const du = rond(ors - csd - ara);
+      if (classique && t.subject !== "LCA Latin") {
+        const lm = Math.max(0, du - latin);
+        if (lm) { ajoute("D56", lm); ajoute("F57", lm); note(13, `CSD vers LM ${rond(lm)}h`); }
+      }
+      // Colonne du professeur
+      const k = (places[g[0]] = (places[g[0]] || 0) + 1) - 1;
+      if (k >= cols.length) throw new Error(`plus de ${cols.length} enseignants en ${g[0]}`);
+      const c = cols[k], met = (l, h) => { if (h > 0) P[c + l] = rond((P[c + l] || 0) + h); };
+      P[c + 2] = court(t);
+      const place = (s, cId, h) => {
+        const n = classes.findIndex(x => x.includes(cId)), nv = niveaux.findIndex(x => x.level === cId);
+        if (n >= 0) met(partiel[s]?.[n] ? lSer[n] + 4 : lSer[n] + classes[n].indexOf(cId), h);
+        else met(nv >= 0 ? lSer[nv] + 4 : 25, h);
+      };
+      Object.keys(DATA.assignments).forEach(key => {
+        const cut = key.lastIndexOf("_"), q = nb(DATA.assignments[key]?.quota);
+        if (cut > 0 && key.slice(cut + 1) === String(idx) && q > 0) place(t.subject, key.slice(0, cut), q);
+      });
+      Object.entries(autresMat).forEach(([s, x]) => {
+        let detail = 0;
+        Object.entries(x.cells).forEach(([cId, h]) => { place(s, cId, nb(h)); detail += nb(h); });
+        met(25, rond(x.total - detail));
+      });
+      met(25, labo);
+      const morceaux = [ors, ...[csd, ara].filter(Boolean)];
+      P[c + 28] = morceaux.length > 1 ? "=" + morceaux.join("-") : ors;
+    });
+    Object.entries(cumul).forEach(([cle, x]) => { const [a, b] = cle.split("!"); if (b) T[b] = x; else R[a] = x; });
+    Object.entries(notes).forEach(([l, t]) => { T["P" + l] = t.join("\n"); });
+    return V;
+  }
+
+  async function classeurVentilation() {
+    const valeurs = remplirGabarit(), an = nb(DATA.config.year) || new Date().getFullYear();
+    const rep = await fetch("vendor/modele-trm.xlsx?v=1");
+    if (!rep.ok) throw new Error("modèle introuvable");
+    const zip = XLSX.CFB.read(new Uint8Array(await rep.arrayBuffer()), { type: "array" });
+    const lire = p => new TextDecoder().decode(new Uint8Array(XLSX.CFB.find(zip, p).content));
+    const ecrire = (p, x) => { const e = XLSX.CFB.find(zip, p); e.content = new TextEncoder().encode(x); e.size = e.content.length; };
+    // L'année n'est remplacée que dans les textes et les noms d'onglets, jamais dans une adresse de cellule (R26)
+    const annee = x => x.replace(/2026 - /g, `${an} - `).replace(/(<t\b[^>]*>)([^<]*)/g, (m, balise, t) => balise + t.replace(/(Rentr\S*\s+)2026/g, `$1${an}`).replace(/\bR26\b/g, "R" + String(an).slice(2)));
+    const noms = ["DGE", "Structure", "Répartition", "TRM", "Rep services"], feuilles = [];
+    noms.forEach((nom, i) => {
+      const doc = new DOMParser().parseFromString(annee(lire(`/xl/worksheets/sheet${i + 1}.xml`)), "application/xml");
+      const donnees = doc.getElementsByTagNameNS(NS, "sheetData")[0], cellules = {}, el = (n, t) => { const e = doc.createElementNS(NS, n); if (t !== undefined) e.textContent = t; return e; };
+      Array.from(donnees.getElementsByTagNameNS(NS, "c")).forEach(c => { cellules[c.getAttribute("r")] = c; });
+      Object.entries(valeurs[nom]).forEach(([ref, v]) => {
+        const c = cellules[ref];
+        if (!c) throw new Error(`cellule ${ref} absente du modèle (${nom})`);
+        while (c.firstChild) c.removeChild(c.firstChild);
+        c.removeAttribute("t");
+        if (typeof v === "number") c.appendChild(el("v", v));
+        else if (v[0] === "=") c.appendChild(el("f", v.slice(1)));
+        else { c.setAttribute("t", "inlineStr"); const is = el("is"), t = el("t", v); is.appendChild(t); c.appendChild(is); }
+      });
+      const f = { nom: `${an} - ${nom}`, c: {}, doc, cellules, el, chemin: `/xl/worksheets/sheet${i + 1}.xml` };
+      Object.entries(cellules).forEach(([ref, c]) => {
+        const fo = c.getElementsByTagNameNS(NS, "f")[0], va = c.getElementsByTagNameNS(NS, "v")[0];
+        if (fo) f.c[ref] = { f: fo.textContent.replace(/^=/, ""), t: "n" };
+        else if (va && (!c.getAttribute("t") || c.getAttribute("t") === "n")) f.c[ref] = { t: "n", v: parseFloat(va.textContent) };
+      });
+      feuilles.push(f);
+    });
+    calculer(feuilles);
+    feuilles.forEach(f => {
+      Object.entries(f.c).forEach(([ref, x]) => {
+        if (x.f === undefined) return;
+        const c = f.cellules[ref];
+        Array.from(c.getElementsByTagNameNS(NS, "v")).forEach(v => c.removeChild(v));
+        if (typeof x.v === "string") c.setAttribute("t", "str"); else c.removeAttribute("t");
+        c.appendChild(f.el("v", x.v));
+      });
+      ecrire(f.chemin, new XMLSerializer().serializeToString(f.doc));
+    });
+    let livre = annee(lire("/xl/workbook.xml")).replace(/activeTab="\d+"/, 'activeTab="3"');
+    livre = /<calcPr/.test(livre) ? livre.replace(/<calcPr[^>]*\/>/, '<calcPr calcId="124519" fullCalcOnLoad="1"/>') : livre.replace("</workbook>", '<calcPr calcId="124519" fullCalcOnLoad="1"/></workbook>');
+    ecrire("/xl/workbook.xml", livre);
+    const chaines = XLSX.CFB.find(zip, "/xl/sharedStrings.xml");
+    if (chaines) ecrire("/xl/sharedStrings.xml", annee(lire("/xl/sharedStrings.xml")));
+    return { octets: XLSX.CFB.write(zip, { fileType: "zip", type: "array", compression: true }), nom: `Ventilation_R${String(an).slice(2)}_${new Date().toLocaleDateString("fr-FR").replace(/\//g, "-")}.xlsx` };
+  }
+
+  function telecharger(octets, nom) {
+    const url = URL.createObjectURL(new Blob([new Uint8Array(octets)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = nom;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  window.exportClasseurDHG = async function () {
+    try {
+      const v = await classeurVentilation();
+      telecharger(v.octets, v.nom);
+    } catch (e) {
+      console.warn("Modèle Ventilation non utilisable :", e);
+      await uiAlert(`Le modèle « Ventilation » ne convient pas à ces données : ${e.message}.\n\nLe classeur général est exporté à la place.`);
+      exportClasseurGeneral();
+    }
+  };
+
+  function exportClasseurGeneral() {
     try {
       const feuilles = construire(), wb = XLSX.utils.book_new();
       feuilles.forEach(f => XLSX.utils.book_append_sheet(wb, f.ws(), f.nom));
-      const url = URL.createObjectURL(new Blob([new Uint8Array(finaliser(wb, feuilles))], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-      const a = document.createElement("a");
-      a.href = url; a.download = `DHG_TRMD_${DATA.config.year}_${new Date().toLocaleDateString("fr-FR").replace(/\//g, "-")}.xlsx`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      telecharger(finaliser(wb, feuilles), `DHG_TRMD_${DATA.config.year}_${new Date().toLocaleDateString("fr-FR").replace(/\//g, "-")}.xlsx`);
     } catch (e) {
       console.error(e);
       uiAlert("Le classeur n'a pas pu être créé : " + e.message);
     }
-  };
+  }
 })();

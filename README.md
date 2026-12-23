@@ -53,7 +53,7 @@ Aucune installation n'est nécessaire : c'est une page web statique.
 | **Ventilation** | Vue « Besoins » par discipline : besoin structurel vs apport des professeurs, HP/HSA/solde |
 | **Équipes Pédagogiques** | Grille croisée classes × professeurs pour affecter les services, gestion des professeurs principaux |
 | **Répartition de Services** | Vue détaillée par enseignant ou par matière, avec calcul du service dû/assigné |
-| **Classeur TRMD** | Export Excel (collège) : TRMD, Besoins, Enseignants, CSD et HSA et grilles par discipline, reliés par formules (`classeur.js`) |
+| **Classeur Ventilation** | Export Excel (collège) au modèle de l’établissement : DGE, Structure, Répartition, TRM et services (`classeur.js`, `vendor/modele-trm.xlsx`) |
 | **Bilan & Export** | Récapitulatif global par discipline, avec commentaires, prêt pour l'export |
 
 ---
