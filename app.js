@@ -1974,6 +1974,19 @@ function getTeacherAllocationInSubject(t, tIdx, sub) {
     return { hp: hpPart, hsa: hsaPart, total: hpPart + hsaPart };
 }
 
+function assignExistingTeacherToSubject(sub, teacherIdxStr) {
+    if (teacherIdxStr === '') return;
+    const idx = parseInt(teacherIdxStr, 10);
+    const t = DATA.teachers && DATA.teachers[idx];
+    if (!t) return;
+    if (!Array.isArray(t.extraSubjects)) t.extraSubjects = [];
+    if (t.subject !== sub && !t.extraSubjects.includes(sub)) {
+        t.extraSubjects.push(sub);
+        saveData();
+        renderRHDisc();
+    }
+}
+
 function renderRHDisc() {
     const needs = calculateNeeds();
     const tBody = document.getElementById('rh-disc-body');
