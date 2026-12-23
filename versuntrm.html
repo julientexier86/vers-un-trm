@@ -523,6 +523,8 @@
         
         <input type="file" id="import-rh-input-v4" accept=".csv, .xlsx, .xls" style="display:none;" onchange="importRH(this)">
         <button class="btn btn-dark btn-sm" onclick="document.getElementById('import-rh-input-v4').click()" title="Importer depuis Excel">📂 Import</button>
+        <button class="btn btn-primary btn-sm" onclick="document.getElementById('edt-csv-input').click()" title="Importer directement un export CSV Professeurs d'EDT">📥 Import EDT (CSV)</button>
+        <input type="file" id="edt-csv-input" accept=".csv,.txt" style="display:none;" onchange="importEdtCsv(this)">
         
         <button class="btn btn-danger btn-sm" onclick="clearTeachers()" title="Supprimer tous les professeurs">🗑️ Vider</button>
         
