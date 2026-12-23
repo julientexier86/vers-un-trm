@@ -1639,7 +1639,7 @@ function autoDispatchServices() {
             }
             if (chosen) {
                 DATA.assignments[`${blk.classId}|${s}`] = chosen.t.name;
-                DATA.assignments[`${s}_${blk.classId}_${chosen.idx}`] = { quota: blk.hrs };
+                DATA.assignments[`${blk.classId}_${chosen.idx}`] = { quota: blk.hrs };
                 teacherLoad[chosen.idx] += blk.hrs;
             } else {
                 if (!bmpReport[s]) bmpReport[s] = { hours: 0, classes: [] };
