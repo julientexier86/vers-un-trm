@@ -1603,7 +1603,15 @@ function autoDispatchServices() {
 
     const bmpReport = {};
     const teacherLoad = {};
-    DATA.teachers.forEach((t, idx) => { teacherLoad[idx] = 0; });
+    DATA.teachers.forEach((t, idx) => {
+        let extra = 0;
+        if (t.extraHours) {
+            Object.values(t.extraHours).forEach(ex => {
+                extra += (parseFloat(ex?.hp) || 0) + (parseFloat(ex?.hsa) || 0);
+            });
+        }
+        teacherLoad[idx] = extra;
+    });
 
     DATA.subjects.forEach(s => {
         const m = DATA.subjectMeta?.[s];
@@ -1749,9 +1757,10 @@ function autoDispatchServices() {
         } else {
             t.hsa = 0;
             if (baseORS > 0 && load < baseORS - 0.05) {
-                t.csd = Math.round((baseORS - load) * 2) / 2;
-                csdOutList.push(`<li><strong>${t.name}</strong> (${t.subject}) : ${t.csd.toFixed(1)} h en CSD sortant</li>`);
-            } else {
+                const autoCsd = Math.round((baseORS - load) * 2) / 2;
+                if (!t.csd || t.csd === 0) t.csd = autoCsd;
+                csdOutList.push(`<li><strong>${t.name}</strong> (${t.subject}) : ${(t.csd || autoCsd).toFixed(1)} h en CSD sortant</li>`);
+            } else if (!t.csd) {
                 t.csd = 0;
             }
         }
