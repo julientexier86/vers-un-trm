@@ -2084,11 +2084,15 @@ function renderRHDisc() {
         }
 
         const addBtn = `<button class="btn-add-subject-teacher" onclick="addTeacherToSubject(${jsArg(name)})" style="${isHeader ? 'border:1px solid white;' : ''}">+</button>`;
+        const existingSelect = `<select onchange="assignExistingTeacherToSubject(${jsArg(name)}, this.value); this.value='';" style="margin-left:6px; padding:2px 6px; font-size:0.75rem; border-radius:4px; border:1px solid #cbd5e1; background:#fff; color:#1e293b; max-width:150px;" title="Associer un enseignant existant à ${escHtml(displayName)}">
+            <option value="">+ Prof existant...</option>
+            ${(DATA.teachers || []).map((t, tIdx) => `<option value="${tIdx}">${escHtml(t.name)} (${escHtml(t.subject)})</option>`).join('')}
+        </select>`;
         const solde = stats.app - stats.bes;
         const paddingName = isChild ? 'padding-left:20px;' : '';
 
         tBody.innerHTML += `<tr class="${escHtml(rowClass)}">
-            <td style="text-align:left; display:flex; align-items:center; ${escHtml(paddingName)}">${escHtml(displayName)} ${addBtn}</td>
+            <td style="text-align:left; display:flex; align-items:center; flex-wrap:wrap; gap:4px; ${escHtml(paddingName)}">${escHtml(displayName)} ${addBtn} ${existingSelect}</td>
             <td style="${escHtml(styleBes)}">${stats.bes.toFixed(1)}</td>
             <td style="${escHtml(styleApp)}">${stats.app.toFixed(1)}</td>
             <td><small>${stats.hp.toFixed(1)}</small></td>
