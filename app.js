@@ -1633,7 +1633,7 @@ function autoDispatchServices() {
                 const expectedORS = (parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
                 return { t, idx, expectedORS, maxCap: expectedORS + 2.0 };
             })
-            .filter(p => p.t.subject === s && !isHorsDHG(p.t) && !/bmp/i.test(p.t.status || ''));
+            .filter(p => p.t.subject === s && p.expectedORS > 0.05 && !isHorsDHG(p.t) && !/bmp/i.test(p.t.status || ''));
 
         // Si discipline Latin : confier en bloc à une seule enseignante (même en HSA)
         if (/latin/i.test(s) && profs.length === 0) {
