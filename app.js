@@ -26,6 +26,7 @@ const PRESETS = {
             "Phys-Chi": {"6ème":2,"5ème":1.5,"4ème":1.5,"3ème":1.5}, "Techno": {"6ème":0,"5ème":1.5,"4ème":1.5,"3ème":1.5},
             "EPS": {"6ème":4,"5ème":3,"4ème":3,"3ème":3}, "Arts Plast.": {"6ème":1,"5ème":1,"4ème":1,"3ème":1},
             "Education Musicale": {"6ème":1,"5ème":1,"4ème":1,"3ème":1}, 
+            "LCA Latin": {"6ème":0,"5ème":2,"4ème":2,"3ème":2},
             "Autonomie EPLE": { "6ème": 0, "5ème": 0, "4ème": 0, "3ème": 0 },
             "UNSS": { "6ème": 0, "5ème": 0, "4ème": 0, "3ème": 0 }
         }
