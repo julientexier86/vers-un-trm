@@ -1679,6 +1679,52 @@ function autoDispatchServices() {
                 bmpReport[s].classes.push(`${DATA.classNames?.[blk.classId] || blk.classId} (${blk.hrs.toFixed(1)}h)`);
             }
         });
+
+        // Passe d'équilibrage (swap) : si un titulaire (hors le plus jeune) est encore sous son ORS, échanger avec le plus jeune pour le compléter
+        if (profs.length > 1) {
+            const youngest = profs[profs.length - 1];
+            for (let pIdx = 0; pIdx < profs.length - 1; pIdx++) {
+                const p = profs[pIdx];
+                let guard = 0;
+                while (teacherLoad[p.idx] < p.expectedORS - 0.05 && guard++ < 10) {
+                    const pBlocks = classBlocks.filter(b => DATA.assignments[`${b.classId}|${s}`] === p.t.name);
+                    const yBlocks = classBlocks.filter(b => DATA.assignments[`${b.classId}|${s}`] === youngest.t.name);
+                    let swapped = false;
+                    // Essayer de donner un bloc plus petit à youngest et prendre un plus grand, ou prendre un bloc de youngest
+                    for (const yb of yBlocks) {
+                        if (teacherLoad[p.idx] + yb.hrs <= p.expectedORS + 2.01) {
+                            DATA.assignments[`${yb.classId}|${s}`] = p.t.name;
+                            DATA.assignments[`${yb.classId}_${p.idx}`] = { quota: yb.hrs };
+                            delete DATA.assignments[`${yb.classId}_${youngest.idx}`];
+                            teacherLoad[p.idx] += yb.hrs;
+                            teacherLoad[youngest.idx] -= yb.hrs;
+                            swapped = true;
+                            break;
+                        }
+                    }
+                    if (!swapped) {
+                        for (const pb of pBlocks) {
+                            for (const yb of yBlocks) {
+                                if (yb.hrs > pb.hrs && teacherLoad[p.idx] - pb.hrs + yb.hrs <= p.expectedORS + 2.01) {
+                                    DATA.assignments[`${pb.classId}|${s}`] = youngest.t.name;
+                                    DATA.assignments[`${pb.classId}_${youngest.idx}`] = { quota: pb.hrs };
+                                    delete DATA.assignments[`${pb.classId}_${p.idx}`];
+                                    DATA.assignments[`${yb.classId}|${s}`] = p.t.name;
+                                    DATA.assignments[`${yb.classId}_${p.idx}`] = { quota: yb.hrs };
+                                    delete DATA.assignments[`${yb.classId}_${youngest.idx}`];
+                                    teacherLoad[p.idx] += (yb.hrs - pb.hrs);
+                                    teacherLoad[youngest.idx] += (pb.hrs - yb.hrs);
+                                    swapped = true;
+                                    break;
+                                }
+                            }
+                            if (swapped) break;
+                        }
+                    }
+                    if (!swapped) break;
+                }
+            }
+        }
     });
 
     // Mettre à jour les HSA calculées (plafonnées à 2h) + lister HSA et CSD sortants
