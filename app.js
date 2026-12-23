@@ -1696,17 +1696,15 @@ function autoDispatchServices() {
                     const pBlocks = classBlocks.filter(b => DATA.assignments[`${b.classId}|${s}`] === p.t.name);
                     const yBlocks = classBlocks.filter(b => DATA.assignments[`${b.classId}|${s}`] === youngest.t.name);
                     let swapped = false;
-                    // Essayer de donner un bloc plus petit à youngest et prendre un plus grand, ou prendre un bloc de youngest
+                    // Essayer de donner un bloc plus petit à youngest et prendre un plus grand, ou prendre un bloc de youngest (même au-delà de +2 HSA pour éviter le sous-service)
                     for (const yb of yBlocks) {
-                        if (teacherLoad[p.idx] + yb.hrs <= p.expectedORS + 2.01) {
-                            DATA.assignments[`${yb.classId}|${s}`] = p.t.name;
-                            DATA.assignments[`${yb.classId}_${p.idx}`] = { quota: yb.hrs };
-                            delete DATA.assignments[`${yb.classId}_${youngest.idx}`];
-                            teacherLoad[p.idx] += yb.hrs;
-                            teacherLoad[youngest.idx] -= yb.hrs;
-                            swapped = true;
-                            break;
-                        }
+                        DATA.assignments[`${yb.classId}|${s}`] = p.t.name;
+                        DATA.assignments[`${yb.classId}_${p.idx}`] = { quota: yb.hrs };
+                        delete DATA.assignments[`${yb.classId}_${youngest.idx}`];
+                        teacherLoad[p.idx] += yb.hrs;
+                        teacherLoad[youngest.idx] -= yb.hrs;
+                        swapped = true;
+                        break;
                     }
                     if (!swapped) {
                         for (const pb of pBlocks) {
