@@ -2259,63 +2259,70 @@ function mapEdtDiscipline(raw) {
 }
 
 async function importEdtCsv(input) {
-    const file = input.files && input.files[0];
-    if (!file) return;
-    const buf = await file.arrayBuffer();
-    let text = new TextDecoder('utf-8').decode(buf);
-    if (text.includes('')) text = new TextDecoder('windows-1252').decode(buf);
+    try {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const buf = await file.arrayBuffer();
+        let text = new TextDecoder('utf-8').decode(buf);
+        if (text.includes('\uFFFD')) text = new TextDecoder('windows-1252').decode(buf);
+        text = text.replace(/^\uFEFF/, '');
 
-    const lines = text.split(/\r?\n/).filter(l => l.trim());
-    if (lines.length < 2) return alert("Fichier CSV EDT vide ou invalide.");
+        const lines = text.split(/\r?\n/).filter(l => l.trim());
+        if (lines.length < 2) { input.value = ''; return alert("Fichier CSV EDT vide ou invalide."); }
 
-    const sep = lines[0].includes(';') ? ';' : ',';
-    const splitCsv = (line) => line.split(sep).map(c => c.replace(/^"|"$/g, '').trim());
-    const headers = splitCsv(lines[0]).map(h => h.toLowerCase());
+        const first = lines[0];
+        const sep = first.includes(';') ? ';' : (first.includes('\t') ? '\t' : ',');
+        const splitCsv = (line) => line.split(sep).map(c => c.replace(/^"|"$/g, '').trim());
+        const headers = splitCsv(first).map(h => h.toLowerCase());
 
-    const idxNom = headers.findIndex(h => h === 'nom');
-    const idxPrenom = headers.findIndex(h => h.includes('prénom') || h.includes('prenom'));
-    const idxApport = headers.findIndex(h => h === 'apport');
-    const idxHsa = headers.findIndex(h => h === 'hsa');
-    const idxDisc = headers.findIndex(h => h.includes('discipline'));
-    const idxStatut = headers.findIndex(h => h.includes('statut'));
+        const idxNom = headers.findIndex(h => h === 'nom' || h.startsWith('nom'));
+        const idxPrenom = headers.findIndex(h => h.includes('prénom') || h.includes('prenom'));
+        const idxApport = headers.findIndex(h => h.includes('apport') || h === 'ors');
+        const idxHsa = headers.findIndex(h => h === 'hsa' || h.includes('hsa'));
+        const idxDisc = headers.findIndex(h => h.includes('discipline') || h.includes('matière') || h.includes('matiere'));
+        const idxStatut = headers.findIndex(h => h.includes('statut'));
 
-    if (idxNom === -1 || idxApport === -1) {
+        if (idxNom === -1 || idxApport === -1) {
+            input.value = '';
+            return alert("Colonnes EDT non reconnues.\nEn-têtes trouvés : " + headers.join(' | '));
+        }
+
+        const imported = [];
+        for (let i = 1; i < lines.length; i++) {
+            const cols = splitCsv(lines[i]);
+            const nom = cols[idxNom] || '';
+            const prenom = idxPrenom !== -1 ? (cols[idxPrenom] || '') : '';
+            const fullName = `${nom} ${prenom}`.trim();
+            if (!fullName) continue;
+
+            const ors = Math.max(0, parseEdtDuration(cols[idxApport]));
+            const hsa = idxHsa !== -1 ? Math.max(0, parseEdtDuration(cols[idxHsa])) : 0;
+            const subject = idxDisc !== -1 ? mapEdtDiscipline(cols[idxDisc]) : (DATA.subjects[0] || '');
+            const rawStatut = idxStatut !== -1 ? (cols[idxStatut] || '') : '';
+            const status = /agr/i.test(rawStatut) ? 'Agrégé' : (/bmp|tzr|contractuel/i.test(rawStatut) ? rawStatut : 'Certifié');
+
+            imported.push({ name: fullName, subject, status, ors, hsa, decharge: 0, dech_ext: 0, csd: 0, bmp: 0, pacte: 0 });
+        }
+
+        if (imported.length === 0) {
+            input.value = '';
+            return alert("Aucun professeur trouvé dans le fichier.");
+        }
+
+        const replace = confirm(`${imported.length} professeur(s) détecté(s) depuis EDT.\n\nCliquez sur OK pour REMPLACER la liste actuelle, ou Annuler pour les AJOUTER à la suite.`);
+        if (replace) DATA.teachers = imported;
+        else DATA.teachers = [...(DATA.teachers || []), ...imported];
+
         input.value = '';
-        return alert("Colonnes EDT non reconnues (attendu : Nom, Apport, Discipline...).");
-    }
-
-    const imported = [];
-    for (let i = 1; i < lines.length; i++) {
-        const cols = splitCsv(lines[i]);
-        const nom = cols[idxNom] || '';
-        const prenom = idxPrenom !== -1 ? (cols[idxPrenom] || '') : '';
-        const fullName = `${nom} ${prenom}`.trim();
-        if (!fullName) continue;
-
-        const ors = Math.max(0, parseEdtDuration(cols[idxApport]));
-        const hsa = idxHsa !== -1 ? Math.max(0, parseEdtDuration(cols[idxHsa])) : 0;
-        const subject = idxDisc !== -1 ? mapEdtDiscipline(cols[idxDisc]) : (DATA.subjects[0] || '');
-        const rawStatut = idxStatut !== -1 ? (cols[idxStatut] || '') : '';
-        const status = /agr/i.test(rawStatut) ? 'Agrégé' : (/bmp|tzr|contractuel/i.test(rawStatut) ? rawStatut : 'Certifié');
-
-        imported.push({ name: fullName, subject, status, ors, hsa, decharge: 0, dech_ext: 0, csd: 0, bmp: 0, pacte: 0 });
-    }
-
-    if (imported.length === 0) {
+        saveData();
+        if (typeof renderRH === 'function') renderRH();
+        if (typeof renderRHDisc === 'function') renderRHDisc();
+        if (typeof calculateRecap === 'function') calculateRecap();
+        alert(`✅ ${imported.length} professeur(s) importé(s) depuis EDT !`);
+    } catch (e) {
         input.value = '';
-        return alert("Aucun professeur trouvé dans le fichier.");
+        alert("❌ Erreur lors de l'import CSV EDT : " + e.message);
     }
-
-    const replace = confirm(`${imported.length} professeur(s) détecté(s) depuis EDT.\n\nCliquez sur OK pour REMPLACER la liste actuelle, ou Annuler pour les AJOUTER à la suite.`);
-    if (replace) DATA.teachers = imported;
-    else DATA.teachers = [...(DATA.teachers || []), ...imported];
-
-    input.value = '';
-    saveData();
-    if (typeof renderRH === 'function') renderRH();
-    if (typeof renderRHDisc === 'function') renderRHDisc();
-    if (typeof calculateRecap === 'function') calculateRecap();
-    alert(`✅ ${imported.length} professeur(s) importé(s) depuis EDT !`);
 }
 
 function renderRH() { 
