@@ -1624,12 +1624,39 @@ function autoDispatchServices() {
         classBlocks.sort((a, b) => b.hrs - a.hrs);
 
         // 2. Titulaires disponibles (hors Documentation / BMP)
-        const profs = DATA.teachers
+        let profs = DATA.teachers
             .map((t, idx) => {
                 const expectedORS = (parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
                 return { t, idx, expectedORS, maxCap: expectedORS + 2.0 };
             })
             .filter(p => p.t.subject === s && !isHorsDHG(p.t) && !/bmp/i.test(p.t.status || ''));
+
+        // Si discipline Latin : confier en bloc à une seule enseignante (même en HSA)
+        if (/latin/i.test(s) && profs.length === 0) {
+            const frProfs = DATA.teachers
+                .map((t, idx) => {
+                    const expectedORS = (parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
+                    return { t, idx, expectedORS, maxCap: expectedORS + 6.0 };
+                })
+                .filter(p => /fran/i.test(p.t.subject || '') && !isHorsDHG(p.t));
+            if (frProfs.length > 0) {
+                const choice = prompt(`Heures de ${s} (${classBlocks.reduce((a, b) => a + b.hrs, 0).toFixed(1)}h) :\nÀ quelle enseignante confier l'ensemble du Latin (en HSA) ?\n` + frProfs.map((p, i) => `${i + 1}. ${p.t.name}`).join('\n'), "1");
+                const cIdx = (parseInt(choice, 10) || 1) - 1;
+                if (frProfs[cIdx]) profs = [frProfs[cIdx]];
+            }
+        }
+
+        // Si surplus d'heures titulaires : demander qui est le plus jeune (mis en sous-service en priorité)
+        const totalNeedSub = classBlocks.reduce((a, b) => a + b.hrs, 0);
+        const totalOrsSub = profs.reduce((a, p) => a + p.expectedORS, 0);
+        if (profs.length > 1 && totalOrsSub > totalNeedSub + 0.5) {
+            const choice = prompt(`⚠️ Surplus en ${s} (Besoin : ${totalNeedSub.toFixed(1)}h / ORS : ${totalOrsSub.toFixed(1)}h).\nQui est l'enseignant(e) le/la plus jeune (prendra le sous-service / CSD en priorité) ?\n` + profs.map((p, i) => `${i + 1}. ${p.t.name}`).join('\n'), String(profs.length));
+            const yIdx = (parseInt(choice, 10) || profs.length) - 1;
+            if (profs[yIdx]) {
+                const youngest = profs.splice(yIdx, 1)[0];
+                profs.push(youngest); // Placé en dernier : servi après les plus anciens
+            }
+        }
 
         classBlocks.forEach(blk => {
             // Priorité : prof qui n'a pas encore atteint son ORS, puis prof qui a de la marge jusqu'à +2 HSA
