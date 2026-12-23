@@ -1586,10 +1586,10 @@ function renameSubject(oldName, newName) {
 // VUE PILOTAGE (DISCIPLINE) - Double-valence & Complément de service interne
 // ------------------------------------------------------------------------------------------------
 function autoDispatchServices() {
-    if (!DATA || !DATA.structure || !DATA.teachers) return;
-    if (!confirm("Lancer le dispatch automatique des services ?\n\n• Chaque classe est attribuée en bloc (jamais coupée)\n• Les titulaires sont chargés jusqu'à ORS + 2 HSA max\n• Le reliquat est identifié en postes BMP")) return;
+    try {
+        if (!DATA || !DATA.structure || !DATA.teachers) return alert("Données non initialisées.");
 
-    if (!DATA.assignments) DATA.assignments = {};
+        if (!DATA.assignments) DATA.assignments = {};
     const allPrefixes = typeof getAllUniquePrefixes === 'function' ? getAllUniquePrefixes() : DATA.structure.map(l => getLevelPrefix(l.level));
 
     // Réinitialiser les affectations de cours (on garde les PP)
@@ -1678,6 +1678,9 @@ function autoDispatchServices() {
                 </ul>
             </div>`;
         }
+    }
+    } catch (e) {
+        alert("Erreur lors du dispatch : " + e.message);
     }
 }
 
