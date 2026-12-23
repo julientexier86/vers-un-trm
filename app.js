@@ -59,7 +59,7 @@ const PRESETS = {
 const SUBJECT_MAPPING = {
     // Lettres & Langues
     "LET MODERN": "Français", "LET CLASS": "Français", "FRANCAIS": "Français", "LETTRES MODERNES": "Français",
-    "LITT.  MODERNES": "Français", "LITT. CLASSIQUES": "Français",
+    "LITT.  MODERNES": "Français", "LITT. CLASSIQUES": "Français", "MODERN": "Français", "CLASS": "Français",
     "ANGLAIS": "LV1 Anglais", "ESPAGNOL": "LV2 Espagnol", 
     "ALLEMAND": "LV2 Allemand", "ITALIEN": "LV2 Italien",
     "ANGLAIS LCE": "LV1 Anglais", "LANGUE ET LITTERATURE ANGLAISE": "LV1 Anglais",
@@ -74,8 +74,8 @@ const SUBJECT_MAPPING = {
     
     // Humanités & Arts
     "HIST. GEO.": "Hist-Géo", "HISTOIRE-GEOGRAPHIE": "Hist-Géo", "HISTOIRE-GEO": "Hist-Géo",
-    "ARTS PLAST": "Arts Plast.", "ARTS PLASTIQUES": "Arts Plast.",
-    "EDU MUSICA": "Education Musicale", "EDUCATION MUSICALE": "Education Musicale", "MUSIQUE": "Education Musicale",
+    "ARTS PLAST": "Arts Plast.", "ARTS PLASTIQUES": "Arts Plast.", "PLAST": "Arts Plast.",
+    "EDU MUSICA": "Education Musicale", "EDUCATION MUSICALE": "Education Musicale", "MUSIQUE": "Education Musicale", "MUSICA": "Education Musicale",
     
     // Sport & Autres
     "E. P. S": "EPS", "EPS": "EPS", "ED. PHYS. SPORT.": "EPS",
@@ -935,7 +935,7 @@ function renderLevelGrid(idx) {
         h += `<tr style="background:${isOv ? '#eaf2f8' : 'white'}">
             <td class="td-class">
                 <button class="class-name-btn" onclick="renameClass(${jsArg(c)})">${escHtml(displayName)}</button>
-                <label style="display:block; font-size:0.6rem;"><input type="checkbox" ${isOv?'checked':''} onchange="toggleOv(${jsArg(c)})"> Perso.</label>
+                <label style="display:block; font-size:0.6rem;" title="Personnaliser cette classe (CHAM, Bilangue, Section Euro…)"><input type="checkbox" ${isOv?'checked':''} onchange="toggleOv(${jsArg(c)})"> Perso.</label>
             </td>`;
             
         visibleSubjects.forEach(s => {
@@ -1321,9 +1321,7 @@ function prefillFloorHours(levelName) {
         if (!DATA.levelConfig[levelName][s]) DATA.levelConfig[levelName][s] = { base: 0, marge: 0, coef: 1.0 };
         const floor = getFloorHours(levelName, s, profileSel);
         DATA.levelConfig[levelName][s].base = floor;
-        if (profileSel === 'college_rep' && floor > 0 && DATA.levelConfig[levelName][s].marge === 0) {
-            DATA.levelConfig[levelName][s].marge = 0.5;
-        }
+        DATA.levelConfig[levelName][s].marge = (profileSel === 'college_rep' && floor > 0) ? 0.5 : 0;
     });
     saveData();
     renderGridSystem();
@@ -2325,7 +2323,7 @@ function renderRH() {
             <td style="vertical-align:middle;"><input type="number" value="${escHtml(p.pacte || 0)}" min="0" step="1" style="width:50px" onchange="updT(${escHtml(i)},'pacte',parseInt(this.value)||0)"></td>
             
             <td style="vertical-align:middle;">
-                ${escHtml((() => {
+                ${(() => {
                     const expected = p.ors + p.hsa - p.csd - p.decharge - p.dech_ext;
                     const pond = getTeacherWeighting(i);
                     const assigned = getGlobalTeacherService(i) + pond;
@@ -2340,7 +2338,7 @@ function renderRH() {
                         alertRH += `<div style="color:var(--danger); font-size:0.7rem;">⚠️ Max 2 HSA réglementaires</div>`;
                     }
                     return `<div><strong>${assigned.toFixed(1)}h</strong> <span style="font-size:0.75rem; color:var(--text-muted);">/ ${expected.toFixed(1)}h</span></div>${alertRH}`;
-                })())}
+                })()}
             </td>
             
             <td style="vertical-align:middle; width:220px;">
