@@ -1967,6 +1967,49 @@ function renderRHDisc() {
         </div>`;
     }
 }
+function calculatePutativeDHG() {
+    if (!DATA || !DATA.structure) return;
+    let totalPutative = 0;
+    let totalPlancher = 0;
+    let totalMarge = 0;
+
+    DATA.structure.forEach(lvl => {
+        const div = parseFloat(lvl.div) || 0;
+        if (div <= 0) return;
+        const n = (lvl.level || '').toLowerCase();
+        let plancher = 26.0;
+        let marge = 3.0;
+        if (n.includes('6')) { plancher = 26.0; marge = 2.0; }
+        else if (n.includes('5') || n.includes('4') || n.includes('3')) { plancher = 26.0; marge = 3.0; }
+        else if (n.includes('2nde') && !n.includes('bacpro')) { plancher = 26.5; marge = 2.5; }
+        else if (n.includes('1') || n.includes('term')) { plancher = 25.5; marge = 2.5; }
+        else if (n.includes('bacpro') || n.includes('cap')) { plancher = 27.0; marge = 3.0; }
+
+        lvl.target = plancher + marge;
+        totalPlancher += div * plancher;
+        totalMarge += div * marge;
+        totalPutative += div * (plancher + marge);
+    });
+
+    if (totalPutative <= 0) {
+        return alert("Veuillez d'abord renseigner le nombre de divisions dans « Structure (Niveaux) ».");
+    }
+
+    if (!DATA.additionalMeans) DATA.additionalMeans = { total: 0 };
+    DATA.additionalMeans.total = 0;
+    if (typeof setGlobalDHG === 'function') {
+        setGlobalDHG(totalPutative);
+    } else {
+        DATA.config.total = totalPutative;
+        saveData();
+        if (typeof calculateRecap === 'function') calculateRecap();
+    }
+    const info = document.getElementById('putative-dhg-info');
+    if (info) {
+        info.innerText = `DGH putative : ${totalPutative.toFixed(1)} h (${totalPlancher.toFixed(1)} h planchers + ${totalMarge.toFixed(1)} h marge d'autonomie)`;
+    }
+}
+
 function updateYear(v){ DATA.config.year=parseInt(v); saveData(); }
 // DGH = HP + HSA : en modifiant l'un des deux champs, l'autre est déduit de la dotation globale.
 function updateGlobalDHG(source){
