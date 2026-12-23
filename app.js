@@ -141,8 +141,10 @@ let undoStack = [];
 let redoStack = [];
 const MAX_STACK_SIZE = 50;
 
+let restoringState = false; // vrai pendant Annuler / Rétablir : le réaffichage ne crée pas d'étape
+
 function pushState() {
-    if (!DATA) return;
+    if (!DATA || restoringState) return;
     const state = JSON.stringify(DATA);
     if (undoStack.length > 0 && undoStack[undoStack.length - 1] === state) {
         return;
@@ -157,12 +159,14 @@ function pushState() {
 
 function undo() {
     if (undoStack.length <= 1) return;
+    document.activeElement?.blur?.(); // valide la case en cours avant de revenir en arrière
     const currentState = undoStack.pop();
     redoStack.push(currentState);
     const prevState = undoStack[undoStack.length - 1];
     DATA = JSON.parse(prevState);
     localStorage.setItem('DHG_Data_V9', prevState);
-    updateAllAfterStateChange();
+    restoringState = true;
+    try { updateAllAfterStateChange(); } finally { restoringState = false; }
     updateUndoRedoButtons();
 }
 
@@ -172,7 +176,8 @@ function redo() {
     undoStack.push(nextState);
     DATA = JSON.parse(nextState);
     localStorage.setItem('DHG_Data_V9', nextState);
-    updateAllAfterStateChange();
+    restoringState = true;
+    try { updateAllAfterStateChange(); } finally { restoringState = false; }
     updateUndoRedoButtons();
 }
 
@@ -1596,10 +1601,15 @@ function autoDispatchServices() {
         if (!DATA.assignments) DATA.assignments = {};
     const allPrefixes = typeof getAllUniquePrefixes === 'function' ? getAllUniquePrefixes() : DATA.structure.map(l => getLevelPrefix(l.level));
 
-    // Réinitialiser les affectations de cours (on garde les PP)
+    // Réinitialiser les affectations de cours (on garde les PP et les forfaits niveau / établissement)
+    const ppKeys = Object.keys(DATA.assignments).filter(k => DATA.assignments[k].isPP);
+    const isForfait = k => k.startsWith('ETAB_') || DATA.structure.some(l => k.startsWith(l.level + '_'));
     Object.keys(DATA.assignments).forEach(k => {
-        if (!k.endsWith('|PP')) delete DATA.assignments[k];
+        if (!k.endsWith('|PP') && !isForfait(k)) delete DATA.assignments[k];
     });
+    DATA.teachers.forEach(t => Object.keys(t.extraHours || {}).forEach(s => {
+        if (DATA.subjectMeta[s]?.mode === 'div' && t.extraHours[s].cells) delete t.extraHours[s];
+    }));
 
     const bmpReport = {};
     const teacherLoad = {};
@@ -1610,6 +1620,9 @@ function autoDispatchServices() {
                 extra += (parseFloat(ex?.hp) || 0) + (parseFloat(ex?.hsa) || 0);
             });
         }
+        Object.keys(DATA.assignments).forEach(k => {
+            if (isForfait(k) && k.endsWith('_' + idx)) extra += parseFloat(DATA.assignments[k].quota) || 0;
+        });
         teacherLoad[idx] = extra;
     });
 
@@ -1689,7 +1702,7 @@ function autoDispatchServices() {
             }
             if (chosen) {
                 DATA.assignments[`${blk.classId}|${s}`] = chosen.t.name;
-                DATA.assignments[`${blk.classId}_${chosen.idx}`] = { quota: blk.hrs };
+                if (chosen.t.subject === s) DATA.assignments[`${blk.classId}_${chosen.idx}`] = { mode: 'CLASS', quota: blk.hrs, isPP: false };
                 teacherLoad[chosen.idx] += blk.hrs;
             } else {
                 if (!bmpReport[s]) bmpReport[s] = { hours: 0, classes: [] };
@@ -1711,7 +1724,7 @@ function autoDispatchServices() {
                     // Essayer de donner un bloc plus petit à youngest et prendre un plus grand, ou prendre un bloc de youngest (même au-delà de +2 HSA pour éviter le sous-service)
                     for (const yb of yBlocks) {
                         DATA.assignments[`${yb.classId}|${s}`] = p.t.name;
-                        DATA.assignments[`${yb.classId}_${p.idx}`] = { quota: yb.hrs };
+                        DATA.assignments[`${yb.classId}_${p.idx}`] = { mode: 'CLASS', quota: yb.hrs, isPP: false };
                         delete DATA.assignments[`${yb.classId}_${youngest.idx}`];
                         teacherLoad[p.idx] += yb.hrs;
                         teacherLoad[youngest.idx] -= yb.hrs;
@@ -1723,10 +1736,10 @@ function autoDispatchServices() {
                             for (const yb of yBlocks) {
                                 if (yb.hrs > pb.hrs && teacherLoad[p.idx] - pb.hrs + yb.hrs <= p.expectedORS + 2.01) {
                                     DATA.assignments[`${pb.classId}|${s}`] = youngest.t.name;
-                                    DATA.assignments[`${pb.classId}_${youngest.idx}`] = { quota: pb.hrs };
+                                    DATA.assignments[`${pb.classId}_${youngest.idx}`] = { mode: 'CLASS', quota: pb.hrs, isPP: false };
                                     delete DATA.assignments[`${pb.classId}_${p.idx}`];
                                     DATA.assignments[`${yb.classId}|${s}`] = p.t.name;
-                                    DATA.assignments[`${yb.classId}_${p.idx}`] = { quota: yb.hrs };
+                                    DATA.assignments[`${yb.classId}_${p.idx}`] = { mode: 'CLASS', quota: yb.hrs, isPP: false };
                                     delete DATA.assignments[`${yb.classId}_${youngest.idx}`];
                                     teacherLoad[p.idx] += (yb.hrs - pb.hrs);
                                     teacherLoad[youngest.idx] += (pb.hrs - yb.hrs);
@@ -1740,6 +1753,16 @@ function autoDispatchServices() {
                     if (!swapped) break;
                 }
             }
+        }
+    });
+
+    // Rétablir les professeurs principaux qui gardent leur classe
+    const lostPP = [];
+    ppKeys.forEach(k => {
+        if (DATA.assignments[k]) DATA.assignments[k].isPP = true;
+        else {
+            const cut = k.lastIndexOf('_'), cId = k.slice(0, cut);
+            lostPP.push(`${DATA.classNames?.[cId] || cId} (${DATA.teachers[k.slice(cut + 1)]?.name || '?'})`);
         }
     });
 
@@ -1802,6 +1825,11 @@ function autoDispatchServices() {
                 </ul>
             </div>`;
         }
+        if (lostPP.length > 0) {
+            html += `<div style="padding:10px 14px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; color:#991b1b; font-size:0.83rem; margin-top:8px;">
+                <strong>👑 Professeurs principaux à redésigner (ils n'ont plus la classe) :</strong> ${escHtml(lostPP.join(' | '))}
+            </div>`;
+        }
         reportEl.innerHTML = html;
     }
     } catch (e) {
@@ -1828,7 +1856,9 @@ function calculateDynamicApports() {
         const dechExt = parseFloat(t.dech_ext || 0);
         
         const expectedORS = ors - csd - dechExt;
-        const capacity = expectedORS + thsa;
+        // HSA du professeur : total de sa fiche, ou HSA saisies sur ses autres matières si elles le dépassent
+        const manual = Object.entries(t.extraHours || {}).filter(([s]) => s !== t.subject && apports[s]);
+        const capacity = expectedORS + Math.max(thsa, manual.reduce((a, [, ex]) => a + (parseFloat(ex.hsa) || 0), 0));
         
         const allocated = {};
         DATA.subjects.forEach(s => allocated[s] = 0);
@@ -1859,6 +1889,13 @@ function calculateDynamicApports() {
             }
         });
         
+        // Heures saisies à la main dans d'autres matières : elles remplacent le marqueur du dispatch
+        // et sont prises sur le service, sans s'y ajouter une seconde fois.
+        manual.forEach(([s, ex]) => {
+            totalAssigned += extraTotal(ex) - (allocated[s] || 0);
+            allocated[s] = extraTotal(ex);
+        });
+
         // CSD interne : la discipline d'origine est saturée, donc les HSA du professeur
         // sont effectuées dans la discipline receveuse (ex: Vinagre, LC → LM).
         const hasInternalCsd = csd > 0 && t.csd_sub && t.csd_sub !== t.subject && apports[t.csd_sub];
@@ -1884,6 +1921,7 @@ function calculateDynamicApports() {
                 apports[s].hsa += hsaPart;
                 apports[s].total += (hpPart + hsaPart);
                 cumulativeHP += hpPart;
+                distributedHSA += hsaPart;
                 return;
             }
             const alloc = allocated[s] || 0;
@@ -1922,7 +1960,8 @@ function getTeacherAllocationInSubject(t, tIdx, sub) {
     const dechExt = parseFloat(t.dech_ext || 0);
     
     const expectedORS = ors - csd - dechExt;
-    const capacity = expectedORS + thsa;
+    const manual = Object.entries(t.extraHours || {}).filter(([s]) => s !== t.subject);
+    const capacity = expectedORS + Math.max(thsa, manual.reduce((a, [, ex]) => a + (parseFloat(ex.hsa) || 0), 0));
     
     const allocated = {};
     DATA.subjects.forEach(s => allocated[s] = 0);
@@ -1953,6 +1992,13 @@ function getTeacherAllocationInSubject(t, tIdx, sub) {
         }
     });
     
+    // Heures saisies à la main dans d'autres matières : elles remplacent le marqueur du dispatch
+    // et sont prises sur le service, sans s'y ajouter une seconde fois.
+    manual.forEach(([s, ex]) => {
+        totalAssigned += extraTotal(ex) - (allocated[s] || 0);
+        allocated[s] = extraTotal(ex);
+    });
+
     // CSD interne : la discipline d'origine est saturée, les HSA suivent la discipline receveuse
     const hasInternalCsd = csd > 0 && t.csd_sub && t.csd_sub !== t.subject;
     const homeCapacity = hasInternalCsd ? expectedORS : capacity;
@@ -1972,6 +2018,14 @@ function getTeacherAllocationInSubject(t, tIdx, sub) {
     let hsaPart = 0;
 
     subjectOrder.forEach(s => {
+        const ex = s !== t.subject && t.extraHours ? t.extraHours[s] : null;
+        if (ex) {
+            const exHp = parseFloat(ex.hp) || 0, exHsa = parseFloat(ex.hsa) || 0;
+            if (s === sub) { hpPart = exHp; hsaPart = exHsa; }
+            cumulativeHP += exHp;
+            distributedHSA += exHsa;
+            return;
+        }
         const alloc = allocated[s] || 0;
         if (alloc > 0) {
             const currentHp = Math.min(alloc, Math.max(0, expectedORS - cumulativeHP));
@@ -3363,21 +3417,10 @@ function renderPreCAAnomalies() {
     // 2. Enseignants en sous-service ou dépassement d'HSA (> 2h)
     const sousService = [];
     const hsaExcess = [];
-    (DATA.teachers || []).forEach(t => {
+    (DATA.teachers || []).forEach((t, tIdx) => {
         const expected = (parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
         const hsa = parseFloat(t.hsa) || 0;
-        let assigned = 0;
-        Object.keys(DATA.assignments || {}).forEach(k => {
-            if (DATA.assignments[k] === t.name && k.includes('|') && !k.endsWith('|PP')) {
-                const [classId, sub] = k.split('|');
-                const lvl = DATA.structure.find(l => classId.startsWith(getLevelPrefix(l.level)));
-                if (lvl) {
-                    const isOv = DATA.classOverrides?.[classId]?.[sub];
-                    const cfg = isOv || DATA.levelConfig?.[lvl.level]?.[sub];
-                    if (cfg) assigned += ((parseFloat(cfg.base) || 0) + (parseFloat(cfg.marge) || 0)) * (parseFloat(cfg.coef) || 1);
-                }
-            }
-        });
+        const assigned = getGlobalTeacherService(tIdx);
         if (expected > 0 && assigned > 0 && assigned < expected - 0.1) {
             sousService.push(`${t.name} (${assigned.toFixed(1)}/${expected.toFixed(1)}h)`);
         }
@@ -3401,7 +3444,7 @@ function renderPreCAAnomalies() {
         for (let i = 0; i < (lvl.div || 0); i++) {
             const c = `${prefix}${String.fromCharCode(65 + i)}`;
             const disp = DATA.classNames?.[c] || c;
-            if (!DATA.assignments?.[c + '|PP']) noPP.push(disp);
+            if (!DATA.teachers.some((t, i) => DATA.assignments?.[`${c}_${i}`]?.isPP)) noPP.push(disp);
             DATA.subjects.forEach(s => {
                 const m = DATA.subjectMeta?.[s];
                 if (!m || m.isEds || m.mode === 'etab' || m.mode === 'level') return;
@@ -3635,7 +3678,7 @@ function exportRepartitionMatiereExcel() {
             
             let profs = [];
             if (isLabo) profs = DATA.teachers.map((t, i) => ({...t, idx: i})).filter(t => t.subject === meta.parent);
-            else profs = DATA.teachers.map((t, i) => ({...t, idx: i})).filter(t => t.subject === sub);
+            else profs = getRepartitionTeachers(sub);
             if (profs.length === 0 && isLabo) return;
 
             // --- 1. PRÉPARATION DES COLONNES ---
@@ -3711,11 +3754,7 @@ function exportRepartitionMatiereExcel() {
                 colKeys.forEach(col => {
                     let val = 0;
                     if (isLabo) val = p.decharge || 0; 
-                    else {
-                        const key = `${col.id}_${p.idx}`;
-                        const assign = DATA.assignments[key];
-                        val = (assign && assign.quota !== undefined) ? assign.quota : 0;
-                    }
+                    else val = getServiceHours(p.idx, sub, col.id);
                     row.push({ v: val > 0 ? val : "", t: 'n', s: baseStyle });
                 });
 
@@ -3728,7 +3767,7 @@ function exportRepartitionMatiereExcel() {
 
                 // Services & Solde
                 const serviceGlobal = getGlobalTeacherService(p.idx);
-                const serviceDu = p.ors - (p.csd_sub ? 0 : (p.csd || 0)); // CSD interne : heures toujours dues dans l'établissement
+                const serviceDu = getServiceDu(p);
                 
                 row.push({ v: serviceGlobal, t: 'n', s: baseStyle });
                 row.push({ v: serviceDu, t: 'n', s: baseStyle });
@@ -3851,7 +3890,7 @@ function exportRepartitionMatierePDF() {
             const isLabo = (meta.code === 'LAB' && meta.parent);
             let profs = [];
             if (isLabo) profs = DATA.teachers.map((t, i) => ({...t, idx: i})).filter(t => t.subject === meta.parent);
-            else profs = DATA.teachers.map((t, i) => ({...t, idx: i})).filter(t => t.subject === sub);
+            else profs = getRepartitionTeachers(sub);
 
             if (profs.length === 0 && isLabo) return;
 
@@ -3900,17 +3939,14 @@ function exportRepartitionMatierePDF() {
                 colKeys.forEach(col => {
                     let val = 0;
                     if (isLabo) val = p.decharge || 0;
-                    else {
-                        const key = `${col.id}_${p.idx}`;
-                        const assign = DATA.assignments[key];
-                        val = (assign && assign.quota !== undefined) ? assign.quota : 0;
-                    }
+                    else val = getServiceHours(p.idx, sub, col.id);
                     if (val > 0) rowTotal += parseFloat(val);
                     row[col.id] = val > 0 ? val : "";
                 });
+                if (!isLabo) rowTotal = getSubjectServiceTotal(p.idx, sub, colKeys);
 
                 const serviceGlobal = getGlobalTeacherService(p.idx);
-                const serviceDu = p.ors - (p.csd_sub ? 0 : (p.csd || 0)); // CSD interne : heures toujours dues dans l'établissement
+                const serviceDu = getServiceDu(p);
 
                 row.total = rowTotal.toFixed(1);
                 row.global = serviceGlobal.toFixed(1);
@@ -3929,8 +3965,7 @@ function exportRepartitionMatierePDF() {
                 colKeys.forEach(col => {
                     let assignedInCol = 0;
                     profs.forEach(p => {
-                         const q = DATA.assignments[`${col.id}_${p.idx}`]?.quota || 0;
-                         assignedInCol += parseFloat(q);
+                         assignedInCol += getServiceHours(p.idx, sub, col.id);
                     });
                     
                     let besoin = 0;
@@ -4089,8 +4124,8 @@ function generateRepartitionProfsPDF() {
                     if (structLvlPrefix) parentLevelName = structLvlPrefix.level;
                 }
 
-                let h = assign.quota !== undefined ? parseFloat(assign.quota) : 0;
-                if(h === 0 && parentLevelName) h = getHoursForClassSubject(entityId, parentLevelName, t.subject);
+                let h = parseFloat(assign.quota) || 0;
+                if(assign.quota == null && parentLevelName) h = getHoursForClassSubject(entityId, parentLevelName, t.subject);
 
                 if(h > 0) {
                     let label = DATA.classNames[entityId] || entityId;
@@ -4120,6 +4155,12 @@ function generateRepartitionProfsPDF() {
                         isDech: false
                     });
                 }
+            });
+
+            Object.entries(getGuestServices(realIdx)).forEach(([sub, g]) => {
+                if (g.total <= 0) return;
+                totalServiceFait += g.total;
+                rows.push({ col1: sub, col2: g.total.toFixed(1), col3: Object.keys(g.cells).length ? "Cl." : "Forf.", isIncluded: false, isDech: false });
             });
 
             if(dech > 0) {
@@ -4586,42 +4627,24 @@ function renderTeams() {
         // Titre de la section Matière
         body.innerHTML += `<tr class="team-subject-row"><td colspan="100%">${escHtml(sub)}</td></tr>`;
 
-        // --- NOUVELLE LOGIQUE DE FUSION ---
-        
-        // 1. Les titulaires
-        const mainProfs = DATA.teachers
-            .map((p, idx) => ({...p, idx}))
-            .filter(p => p.subject === sub);
-            
-        // 2. Les invités (Disciplines associées)
-        let guestProfs = [];
-        if (meta.linkedSubjects && meta.linkedSubjects.length > 0) {
-            guestProfs = DATA.teachers
-                .map((p, idx) => ({...p, idx}))
-                .filter(p => meta.linkedSubjects.includes(p.subject));
-        }
-
-        // 3. Fusion et Tri
-        const profs = [...mainProfs, ...guestProfs].sort((a, b) => a.name.localeCompare(b.name));
-        
-        // ----------------------------------
+        // Titulaires et professeurs associés
+        const profs = getRepartitionTeachers(sub);
 
         profs.forEach(p => {
             // Affichage distinctif pour les invités
-            let displayName = p.name;
+            let displayName = escHtml(p.name);
             if (p.subject !== sub) {
                 displayName += ` <span style="font-size:0.75rem; color:#a3520f; font-weight:normal;">(${escHtml(p.subject)})</span>`;
             }
 
-            let rowHTML = `<tr><td class="team-teacher-label" title="${escHtml(p.name)}">${escHtml(displayName)}</td>`;
+            let rowHTML = `<tr><td class="team-teacher-label" title="${escHtml(p.name)}">${displayName}</td>`;
             
             // Génération des cellules (Logique inchangée)
             DATA.structure.forEach(lvl => {
                 const prefix = getLevelPrefix(lvl.level);
                 for(let i=0; i<lvl.div; i++) {
                     const cId = `${prefix}${String.fromCharCode(65+i)}`;
-                    const key = `${cId}_${p.idx}`;
-                    const assign = DATA.assignments[key];
+                    const assign = getServiceAssign(p.idx, sub, cId);
                     const hours = getHoursForClassSubject(cId, lvl.level, sub);
                     
                     let cellClass = "cell-assign";
@@ -4637,7 +4660,7 @@ function renderTeams() {
                         cellClass += " missing-teacher";
                     }
                     
-                    const actions = hours > 0 ? `onclick="toggleTeamAssign(${jsArg(cId)}, ${escHtml(p.idx)})" oncontextmenu="toggleTeamPP(event, ${jsArg(cId)}, ${escHtml(p.idx)})"` : "";
+                    const actions = hours > 0 ? `onclick="toggleTeamAssign(${jsArg(cId)}, ${escHtml(p.idx)}, ${jsArg(sub)})" ${p.subject === sub ? `oncontextmenu="toggleTeamPP(event, ${jsArg(cId)}, ${escHtml(p.idx)})"` : ''}` : "";
                     rowHTML += `<td><div class="${escHtml(cellClass)}" ${actions}>${escHtml(content)}</div></td>`;
                 }
             });
@@ -4662,26 +4685,15 @@ function renderTeams() {
     t.appendChild(body);
 }
 
-function toggleTeamAssign(cId, tIdx) {
-    const key = `${cId}_${tIdx}`;
-    const teacher = DATA.teachers[tIdx];
-
-    if (!DATA.assignments[key]) {
-        const lvlName = DATA.structure.find(l => cId.startsWith(getLevelPrefix(l.level)))?.level;
-        const h = getHoursForClassSubject(cId, lvlName, teacher.subject);
-        DATA.assignments[key] = { mode: 'CLASS', quota: h, isPP: false };
+function toggleTeamAssign(cId, tIdx, sub = DATA.teachers[tIdx].subject) {
+    const isPrimary = DATA.teachers[tIdx].subject === sub;
+    if (getServiceAssign(tIdx, sub, cId)) {
+        if (isPrimary) delete DATA.assignments[`${cId}_${tIdx}`]; // retire aussi le rôle de PP
+        setServiceHours(tIdx, sub, cId, 0);
     } else {
-        delete DATA.assignments[key];
+        const lvlName = DATA.structure.find(l => cId.startsWith(getLevelPrefix(l.level)))?.level;
+        setServiceHours(tIdx, sub, cId, getHoursForClassSubject(cId, lvlName, sub));
     }
-
-    // Recalcul immédiat des modes pour la classe/matière
-    const subject = teacher.subject;
-    const assigned = DATA.teachers.map((t, i) => i)
-        .filter(idx => DATA.assignments[`${cId}_${idx}`] && DATA.teachers[idx].subject === subject);
-
-    const newMode = assigned.length > 1 ? 'GROUP' : 'CLASS';
-    assigned.forEach(idx => { DATA.assignments[`${cId}_${idx}`].mode = newMode; });
-
     saveData();
     renderTeams();
 }
@@ -4939,12 +4951,11 @@ function exportTeamsGridPDF(orientation, format, forceOnePage) {
 
         rows.push({ libelle: sub, isSubjectRow: true });
 
-        const profs = DATA.teachers.map((p, idx) => ({...p, idx})).filter(p => p.subject === sub);
+        const profs = getRepartitionTeachers(sub).filter(p => p.subject === sub || (getGuestServices(p.idx)[sub]?.total || 0) > 0);
         profs.forEach(p => {
             const pRow = { libelle: p.name, isSubjectRow: false };
             classKeys.forEach(cId => {
-                const key = `${cId}_${p.idx}`;
-                const assign = (DATA.assignments && DATA.assignments[key]) ? DATA.assignments[key] : null;
+                const assign = getServiceAssign(p.idx, sub, cId);
                 if (assign) {
                     let txt = "";
                     if (assign.mode === 'CLASS') txt = "X";
@@ -5943,6 +5954,17 @@ function renderRepartitionProfs(container) {
                     }
                 });
 
+                // Heures dans d'autres matières (Chorale, Latin...)
+                Object.entries(getGuestServices(realIdx)).forEach(([sub, g]) => {
+                    if (g.total <= 0) return;
+                    totalServiceFait += g.total;
+                    const classes = Object.keys(g.cells).map(c => DATA.classNames[c] || c).join(', ');
+                    rows.push({
+                        isDech: false,
+                        html: `<td style="background:#fffcf5; border-bottom:2px solid #f1c40f;"><b>${escHtml(sub)}</b><br>${g.total.toFixed(1)}h${classes ? ` <small style="color:#5f6b6c;">(${escHtml(classes)})</small>` : ''}</td>`
+                    });
+                });
+
                 // Décharges
                 if(dech > 0) {
                     totalServiceFait += dech;
@@ -6026,24 +6048,7 @@ function renderRepartitionMatieres(container) {
             } else {
                 // CAS STANDARD : Titulaires + Invités (Co-intervention)
                 
-                // A. Profs titulaires de la matière
-                const mainProfs = DATA.teachers
-                    .map((t, i) => ({...t, idx: i}))
-                    .filter(t => t.subject === sub);
-                
-                // B. Profs "invités" via les disciplines associées
-                let guestProfs = [];
-                if (meta.linkedSubjects && meta.linkedSubjects.length > 0) {
-                    guestProfs = DATA.teachers
-                        .map((t, i) => ({...t, idx: i}))
-                        .filter(t => meta.linkedSubjects.includes(t.subject));
-                }
-
-                // C. Fusion et Tri
-                profs = [...mainProfs, ...guestProfs];
-                
-                // D. Tri alphabétique pour un affichage propre
-                profs.sort((a, b) => a.name.localeCompare(b.name));
+                profs = getRepartitionTeachers(sub);
             }
 
             // Si aucun prof concerné, on n'affiche pas le tableau
@@ -6113,18 +6118,18 @@ function renderRepartitionMatieres(container) {
             // --- 5. LIGNES ENSEIGNANTS ---
             profs.forEach(p => {
                 let rowTotal = 0;
-                const serviceDu = p.ors - (p.csd_sub ? 0 : (p.csd || 0)); // CSD interne : heures toujours dues dans l'établissement
+                const serviceDu = getServiceDu(p);
                 const serviceGlobal = getGlobalTeacherService(p.idx);
                 let glbColor = serviceGlobal >= serviceDu ? "#1f7a45" : "#a1281c";
 
                 // Affichage du nom + Discipline d'origine si différente
-                let displayName = p.name;
+                let displayName = escHtml(p.name);
                 if (p.subject !== sub) {
                     displayName += ` <span style="font-size:0.7rem; color:#a3520f; font-weight:normal;">(${escHtml(p.subject)})</span>`;
                 }
 
                 tableHTML += `<tr>
-                    <td style="text-align:left; font-weight:bold; border:1px solid #ddd; padding:8px; background:#fafafa;">${escHtml(displayName)}</td>`;
+                    <td style="text-align:left; font-weight:bold; border:1px solid #ddd; padding:8px; background:#fafafa;">${displayName}</td>`;
                 
                 // CELLULES DE SAISIE
                 tableHTML += columns.map(col => {
@@ -6136,11 +6141,10 @@ function renderRepartitionMatieres(container) {
                         val = p.decharge || 0;
                         action = `onchange="updateDechargeFromGrid(${escHtml(p.idx)}, this.value, this)"`;
                     } else {
-                        // CAS NORMAL : On lit/écrit dans assignments
-                        const key = `${col.id}_${p.idx}`;
-                        const assign = DATA.assignments[key];
-                        val = (assign && assign.quota !== undefined) ? assign.quota : 0;
-                        action = `onchange="updateCoTeaching(${jsArg(col.id)}, ${escHtml(p.idx)}, this.value, this)" oninput="updateCoTeaching(${jsArg(col.id)}, ${escHtml(p.idx)}, this.value, this)"`;
+                        // CAS NORMAL : lecture et écriture communes à tous les onglets
+                        val = getServiceHours(p.idx, sub, col.id);
+                        const call = `updateCoTeaching(${jsArg(sub)}, ${jsArg(col.id)}, ${escHtml(p.idx)}, this.value, this)`;
+                        action = `data-col="${escHtml(col.id)}" onchange="${call}" oninput="${call}"`;
                     }
                     
                     if (val > 0) rowTotal += parseFloat(val);
@@ -6149,13 +6153,15 @@ function renderRepartitionMatieres(container) {
                                 <input type="number" step="0.5" value="${escHtml(val === 0 ? '' : val)}" 
                                        placeholder="0"
                                        style="width:50px; text-align:center; border:1px solid ${val > 0 ? '#90caf9' : '#eee'}; font-weight:${val > 0 ? 'bold' : 'normal'};"
-                                       ${escHtml(action)}>
+                                       ${action}>
                             </td>`;
                 }).join('');
                     
+                if (!isLabo) rowTotal = getSubjectServiceTotal(p.idx, sub, columns);
+
                 // Cellules Totaux de fin de ligne
-                tableHTML += `<td style="border:1px solid #ddd; padding:8px; font-weight:bold; background:#e8f0fe; color:var(--primary); text-align:center;">${rowTotal.toFixed(1)}</td>
-                              <td style="border:1px solid #ddd; padding:8px; font-weight:bold; color:${escHtml(glbColor)}; text-align:center;">${serviceGlobal.toFixed(1)}</td>
+                tableHTML += `<td data-tot-mat style="border:1px solid #ddd; padding:8px; font-weight:bold; background:#e8f0fe; color:var(--primary); text-align:center;">${rowTotal.toFixed(1)}</td>
+                              <td data-tot-serv="${escHtml(p.idx)}" style="border:1px solid #ddd; padding:8px; font-weight:bold; color:${escHtml(glbColor)}; text-align:center;">${serviceGlobal.toFixed(1)}</td>
                               <td style="border:1px solid #ddd; padding:8px; font-weight:bold; background:#f4ecf7; color:#6c2f86; text-align:center;">${serviceDu.toFixed(1)}</td>
                 </tr>`;
             });
@@ -6165,24 +6171,15 @@ function renderRepartitionMatieres(container) {
                 tableHTML += `<tr style="background:#fdedec;">
                     <td style="text-align:right; font-style:italic; border:1px solid #ddd; padding:8px; color:#a1281c; font-weight:bold;">Reliquat</td>
                     ${columns.map(col => {
-                        let assignedInCol = 0;
-                        // On somme les heures assignées pour tous les profs affichés
-                        profs.forEach(p => {
-                             const q = DATA.assignments[`${col.id}_${p.idx}`]?.quota || 0;
-                             assignedInCol += parseFloat(q);
-                        });
-                        
+                        const assignedInCol = profs.reduce((a, p) => a + getServiceHours(p.idx, sub, col.id), 0);
                         let besoin = 0;
                         if(col.type === 'class') besoin = getHoursForClassSubject(col.id, col.lvl, sub);
                         else if(col.type === 'level') besoin = (meta.volLevel && meta.volLevel[col.id]) || 0;
                         else if(col.type === 'etab') besoin = meta.etab || 0;
 
-                        const diff = besoin - assignedInCol;
-                        // Vert si 0, Rouge si positif (manque), Orange si négatif (trop)
-                        let color = Math.abs(diff) < 0.01 ? "#1f7a45" : (diff > 0 ? "#a1281c" : "#a3520f");
-                        let text = Math.abs(diff) < 0.01 ? 'OK' : diff.toFixed(1);
+                        const { text, color } = formatReliquat(besoin - assignedInCol);
 
-                        return `<td style="border:1px solid #ddd; padding:4px; font-weight:bold; color:${escHtml(color)}; text-align:center;">${escHtml(text)}</td>`;
+                        return `<td data-reliquat="${escHtml(col.id)}" data-besoin="${escHtml(besoin)}" style="border:1px solid #ddd; padding:4px; font-weight:bold; color:${escHtml(color)}; text-align:center;">${escHtml(text)}</td>`;
                     }).join('')}
                     <td colspan="3" style="border:1px solid #ddd; background:#fdedec;"></td>
                 </tr>`;
@@ -6314,116 +6311,174 @@ function getTeacherLiveService(teacherIdx) {
     return totalService;
 }
 
-function updateCoTeaching(cId, tIdx, val, inputElement) {
-    const hours = parseFloat(val);
-    const key = `${cId}_${tIdx}`;
+// ------------------------------------------------------------------------------------------------
+// ACCÈS COMMUN AUX HEURES DE SERVICE (Répartition, Équipes, Ventilation, exports)
+// - Discipline du professeur : DATA.assignments["<classe|niveau|ETAB>_<index>"].quota
+// - Autre matière (Chorale, Latin...) : teacher.extraHours[matière] = { hp, hsa, cells: { "<classe>": h } }
+//   ou, tant que rien n'est saisi à la main, le marqueur DATA.assignments["<classe>|<matière>"] du dispatch.
+// Une clé "<classe>_<index>" ne dit pas la matière : elle ne doit jamais servir pour une autre discipline.
+// ------------------------------------------------------------------------------------------------
+function extraTotal(ex) {
+    return ex ? (parseFloat(ex.hp) || 0) + (parseFloat(ex.hsa) || 0) : 0;
+}
 
-    // --- 1. SAUVEGARDE (Back-End) ---
-    if (isNaN(hours) || hours <= 0) {
-        if (DATA.assignments[key]) delete DATA.assignments[key];
-        if (inputElement) {
-            inputElement.style.borderColor = '#eee';
-            inputElement.style.fontWeight = 'normal';
-            inputElement.parentElement.style.background = 'white';
-        }
-    } else {
-        if (!DATA.assignments[key]) DATA.assignments[key] = { mode: 'CLASS', quota: hours, isPP: false };
-        else DATA.assignments[key].quota = hours;
-        
-        if (inputElement) {
-            inputElement.style.borderColor = '#90caf9';
-            inputElement.style.fontWeight = 'bold';
-            inputElement.parentElement.style.background = '#e3f2fd';
-        }
+// Heures d'autres matières confiées à un professeur : { matière: { total, cells } }
+function getGuestServices(tIdx, data = DATA) {
+    const t = (data.teachers || [])[tIdx];
+    const out = {};
+    if (!t) return out;
+    Object.keys(t.extraHours || {}).forEach(sub => {
+        if (sub === t.subject) return;
+        out[sub] = { total: extraTotal(t.extraHours[sub]), cells: { ...(t.extraHours[sub].cells || {}) } };
+    });
+    Object.keys(data.assignments || {}).forEach(k => {
+        if (data.assignments[k] !== t.name || !k.includes('|') || k.endsWith('|PP')) return;
+        const [cId, sub] = k.split('|');
+        if (sub === t.subject || (t.extraHours && t.extraHours[sub])) return;
+        // Professeur scindé en plusieurs lignes : les heures reviennent à la ligne de la matière
+        if (data.teachers.some(o => o.name === t.name && o.subject === sub)) return;
+        const lvl = data.structure.find(l => cId.startsWith(getLevelPrefix(l.level)));
+        const cfg = data.classOverrides?.[cId]?.[sub] || (lvl && data.levelConfig?.[lvl.level]?.[sub]);
+        const h = cfg ? ((parseFloat(cfg.base) || 0) + (parseFloat(cfg.marge) || 0)) * (parseFloat(cfg.coef) || 1) : 0;
+        if (h <= 0) return;
+        if (!out[sub]) out[sub] = { total: 0, cells: {} };
+        out[sub].cells[cId] = h;
+        out[sub].total += h;
+    });
+    return out;
+}
+
+function getGuestTotal(tIdx, data = DATA) {
+    return Object.values(getGuestServices(tIdx, data)).reduce((a, g) => a + g.total, 0);
+}
+
+// Affectation { mode, quota, isPP } d'un professeur pour une matière et une colonne, ou null
+function getServiceAssign(tIdx, sub, colId) {
+    const t = DATA.teachers[tIdx];
+    if (!t) return null;
+    if (t.subject === sub) return DATA.assignments[`${colId}_${tIdx}`] || null;
+    const g = getGuestServices(tIdx)[sub];
+    if (!g) return null;
+    const h = DATA.subjectMeta[sub]?.mode === 'etab' ? g.total : (parseFloat(g.cells[colId]) || 0);
+    return h > 0 ? { mode: 'CLASS', quota: h, isPP: false } : null;
+}
+
+function getServiceHours(tIdx, sub, colId) {
+    return parseFloat(getServiceAssign(tIdx, sub, colId)?.quota) || 0;
+}
+
+function getSubjectServiceTotal(tIdx, sub, columns) {
+    const t = DATA.teachers[tIdx];
+    if (t && t.subject !== sub) return getGuestServices(tIdx)[sub]?.total || 0;
+    return columns.reduce((a, col) => a + getServiceHours(tIdx, sub, col.id), 0);
+}
+
+// Titulaires de la matière + professeurs d'autres disciplines qui y interviennent
+function getRepartitionTeachers(sub) {
+    const linked = DATA.subjectMeta[sub]?.linkedSubjects || [];
+    return DATA.teachers
+        .map((t, i) => ({ ...t, idx: i }))
+        .filter(t => t.subject === sub || linked.includes(t.subject)
+            || (Array.isArray(t.extraSubjects) && t.extraSubjects.includes(sub))
+            || (t.csd_sub === sub && (parseFloat(t.csd) || 0) > 0)
+            || (getGuestServices(t.idx)[sub]?.total || 0) > 0)
+        .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function setServiceHours(tIdx, sub, colId, val) {
+    const t = DATA.teachers[tIdx];
+    if (!t) return;
+    const hours = Math.max(0, parseFloat(val) || 0);
+
+    if (t.subject === sub) {
+        const key = `${colId}_${tIdx}`;
+        const current = DATA.assignments[key];
+        if (hours > 0) {
+            if (current) current.quota = hours;
+            else DATA.assignments[key] = { mode: 'CLASS', quota: hours, isPP: false };
+        } else if (current && current.isPP) current.quota = 0; // vider la case ne retire pas le rôle de PP
+        else delete DATA.assignments[key];
+        syncClassHolder(colId, sub);
+        return;
     }
 
-    // Calcul auto Groupe/Classe
-    const teacher = DATA.teachers[tIdx];
-    if (teacher) {
-        const subject = teacher.subject;
-        const assignedPeers = DATA.teachers.map((t, i) => i)
-            .filter(idx => {
-                const k = `${cId}_${idx}`;
-                return DATA.assignments[k] && DATA.teachers[idx].subject === subject;
-            });
-        const newMode = assignedPeers.length > 1 ? 'GROUP' : 'CLASS';
-        assignedPeers.forEach(idx => {
-            const k = `${cId}_${idx}`;
-            if (DATA.assignments[k]) DATA.assignments[k].mode = newMode;
-        });
+    const isEtab = DATA.subjectMeta[sub]?.mode === 'etab';
+    const cells = isEtab ? null : (getGuestServices(tIdx)[sub]?.cells || {});
+    if (cells) {
+        if (hours > 0) cells[colId] = hours;
+        else delete cells[colId];
     }
-    
+    const total = cells ? Object.values(cells).reduce((a, h) => a + (parseFloat(h) || 0), 0) : hours;
+    const oldHsa = parseFloat(t.extraHours?.[sub]?.hsa) || 0;
+
+    // La saisie manuelle prend le relais du marqueur posé par le dispatch
+    Object.keys(DATA.assignments).forEach(k => {
+        if (DATA.assignments[k] === t.name && k.endsWith('|' + sub)) delete DATA.assignments[k];
+    });
+    if (!t.extraHours) t.extraHours = {};
+    if (total > 0) {
+        const hsa = Math.min(oldHsa, total);
+        t.extraHours[sub] = { hp: total - hsa, hsa };
+        if (cells) t.extraHours[sub].cells = cells;
+    } else delete t.extraHours[sub];
+    if (!Array.isArray(t.extraSubjects)) t.extraSubjects = [];
+    if (!t.extraSubjects.includes(sub)) t.extraSubjects.push(sub);
+}
+
+// Après une saisie manuelle : mode Classe/Partage et marqueur "<classe>|<matière>" lu par la Ventilation
+function syncClassHolder(cId, sub) {
+    const holders = DATA.teachers.map((t, i) => i)
+        .filter(i => DATA.teachers[i].subject === sub && DATA.assignments[`${cId}_${i}`]);
+    holders.forEach(i => { DATA.assignments[`${cId}_${i}`].mode = holders.length > 1 ? 'GROUP' : 'CLASS'; });
+    if (DATA.subjectMeta[sub]?.mode !== 'div') return;
+    const marker = `${cId}|${sub}`;
+    const active = holders.filter(i => getServiceHours(i, sub, cId) > 0);
+    if (active.length === 1) DATA.assignments[marker] = DATA.teachers[active[0]].name;
+    else if (DATA.teachers.some(t => t.subject === sub && t.name === DATA.assignments[marker])) delete DATA.assignments[marker];
+}
+
+function getServiceDu(t) {
+    return (parseFloat(t.ors) || 0) - (t.csd_sub ? 0 : (parseFloat(t.csd) || 0)); // CSD interne : heures toujours dues dans l'établissement
+}
+
+// Saisie dans la grille « Répartition de Services » : enregistre puis met à jour les totaux affichés
+function updateCoTeaching(sub, colId, tIdx, val, inputElement) {
+    setServiceHours(tIdx, sub, colId, val);
     saveData();
+    if (!inputElement) return;
 
-    // --- 2. MISE À JOUR VISUELLE (Front-End) ---
-    if (inputElement) {
-        const table = inputElement.closest('table');
-        const row = inputElement.closest('tr');
-        
-        // A. MISE À JOUR LIGNE (PROF)
-        if (row) {
-            const inputs = row.querySelectorAll('input[type="number"]');
-            let rowTotal = 0;
-            inputs.forEach(inp => rowTotal += parseFloat(inp.value) || 0);
-            
-            // On cible les 3 dernières cellules de la ligne
-            const cellTotMat = row.cells[row.cells.length - 3]; // Total Matière
-            const cellTotGlb = row.cells[row.cells.length - 2]; // Total Global
-            const cellSvcDu = row.cells[row.cells.length - 1];  // Service Dû
-            
-            // 1. Mise à jour Total Matière
-            cellTotMat.innerText = rowTotal.toFixed(1);
-            if(rowTotal > 0) {
-                cellTotMat.style.backgroundColor = '#e8f0fe';
-                cellTotMat.style.color = '#2c3e50';
-            } else {
-                cellTotMat.style.backgroundColor = 'white';
-                cellTotMat.style.color = 'black';
-            }
-            
-            // 2. Mise à jour Total Global
-            const newGlobal = getGlobalTeacherService(tIdx); // Recalcul global instantané
-            cellTotGlb.innerText = newGlobal.toFixed(1);
-            
-            // Comparaison avec le Service Dû (qui ne change pas, lui)
-            const target = parseFloat(cellSvcDu.innerText) || 0;
-            cellTotGlb.style.color = newGlobal >= target ? "#1f7a45" : "#a1281c";
-            cellTotGlb.style.fontWeight = "bold";
-        }
+    const hours = getServiceHours(tIdx, sub, colId);
+    inputElement.style.borderColor = hours > 0 ? '#90caf9' : '#eee';
+    inputElement.style.fontWeight = hours > 0 ? 'bold' : 'normal';
+    inputElement.parentElement.style.background = hours > 0 ? '#e3f2fd' : 'white';
 
-        // B. MISE À JOUR COLONNE (RELIQUAT)
-        const cell = inputElement.closest('td');
-        const colIdx = cell.cellIndex;
-        
-        // On récupère le besoin (ligne 2 du header, car ligne 1 = titres colonnes)
-        const needCell = table.tHead.rows[1].cells[colIdx];
-        const needVal = parseFloat(needCell.innerText) || 0;
+    const row = inputElement.closest('tr');
+    const columns = [...row.querySelectorAll('input[data-col]')].map(i => ({ id: i.dataset.col }));
+    row.querySelector('[data-tot-mat]').innerText = getSubjectServiceTotal(tIdx, sub, columns).toFixed(1);
+    refreshServiceTotals(tIdx);
 
-        let colSum = 0;
-        const bodyRows = table.tBodies[0].rows;
-        // On boucle sur toutes les lignes sauf la dernière (le reliquat)
-        for(let i=0; i < bodyRows.length - 1; i++) {
-            const cellInRow = bodyRows[i].cells[colIdx];
-            if(cellInRow) {
-                const inputInRow = cellInRow.querySelector('input');
-                if(inputInRow) colSum += parseFloat(inputInRow.value) || 0;
-            }
-        }
-
-        const diff = needVal - colSum;
-        const reliquatRow = table.tBodies[0].lastElementChild;
-        const reliquatCell = reliquatRow.cells[colIdx];
-        
-        if (reliquatCell) {
-            if (Math.abs(diff) < 0.01) {
-                reliquatCell.innerText = "OK";
-                reliquatCell.style.color = "#1f7a45";
-            } else {
-                reliquatCell.innerText = diff.toFixed(1);
-                reliquatCell.style.color = diff > 0 ? "#a1281c" : "#a3520f";
-            }
-        }
+    const cell = [...inputElement.closest('table').querySelectorAll('[data-reliquat]')].find(c => c.dataset.reliquat === colId);
+    if (cell) {
+        const assigned = getRepartitionTeachers(sub).reduce((a, t) => a + getServiceHours(t.idx, sub, colId), 0);
+        const rel = formatReliquat(parseFloat(cell.dataset.besoin) - assigned);
+        cell.innerText = rel.text;
+        cell.style.color = rel.color;
     }
+}
+
+// Un professeur peut figurer dans plusieurs tableaux : son total de service est rafraîchi partout
+function refreshServiceTotals(tIdx) {
+    const total = getGlobalTeacherService(tIdx);
+    document.querySelectorAll(`#repartition-content [data-tot-serv="${tIdx}"]`).forEach(c => {
+        c.innerText = total.toFixed(1);
+        c.style.color = total >= getServiceDu(DATA.teachers[tIdx]) ? "#1f7a45" : "#a1281c";
+    });
+}
+
+// Vert si couvert, rouge s'il manque des heures, orange s'il y en a trop
+function formatReliquat(diff) {
+    if (Math.abs(diff) < 0.01) return { text: 'OK', color: '#1f7a45' };
+    return { text: diff.toFixed(1), color: diff > 0 ? '#a1281c' : '#a3520f' };
 }
 
 /**
@@ -6458,7 +6513,7 @@ function getGlobalTeacherService(tIdx) {
             total += parseFloat(DATA.assignments[key].quota) || 0;
         }
     });
-    return total;
+    return total + getGuestTotal(tIdx);
 }
 
 let currentSubjectForLinking = ""; // Variable globale temporaire
@@ -6700,8 +6755,7 @@ function goToEdtPage2() {
 
                 const meta = DATA.subjectMeta[course.subject] || {};
                 const assignedProfs = DATA.teachers.map((t, idx) => ({ ...t, idx })).filter(t => {
-                    const hasAssign = DATA.assignments && DATA.assignments[`${course.entityId}_${t.idx}`];
-                    return hasAssign && ((t.subject === course.subject) || (meta.linkedSubjects && meta.linkedSubjects.includes(t.subject)));
+                    return getServiceAssign(t.idx, course.subject, course.entityId);
                 });
 
                 assignedProfs.sort((a, b) => a.idx - b.idx);
@@ -6750,7 +6804,7 @@ function goToEdtPage2() {
 
                 if (assignedProfs.length > 0) {
                     assignedProfs.forEach((prof, idx) => {
-                        const assign = DATA.assignments[`${course.entityId}_${prof.idx}`];
+                        const assign = getServiceAssign(prof.idx, course.subject, course.entityId);
                         const quota = parseFloat(assign.quota) || course.totalHours;
                         html += renderInputs(prof.name, prof.idx, quota, assign.mode, idx);
                     });
@@ -6813,8 +6867,7 @@ function generateEdtExport() {
     coursesToExport.forEach(item => {
         const meta = DATA.subjectMeta[item.subject] || {};
         const assignedProfs = DATA.teachers.map((t, idx) => ({ ...t, idx })).filter(t => {
-            const hasAssign = DATA.assignments && DATA.assignments[`${item.entityId}_${t.idx}`];
-            return hasAssign && ((t.subject === item.subject) || (meta.linkedSubjects && meta.linkedSubjects.includes(t.subject)));
+            return getServiceAssign(t.idx, item.subject, item.entityId);
         });
 
         assignedProfs.sort((a, b) => a.idx - b.idx);
@@ -6865,7 +6918,7 @@ function generateEdtExport() {
 
         if (assignedProfs.length > 0) {
             assignedProfs.forEach((profEntry, index) => {
-                const assign = DATA.assignments[`${item.entityId}_${profEntry.idx}`];
+                const assign = getServiceAssign(profEntry.idx, item.subject, item.entityId);
                 let quota = parseFloat(assign.quota) || item.totalHours;
                 processProfData(profEntry.name, profEntry.idx, quota, assign.mode, index);
             });
@@ -6940,6 +6993,8 @@ function countIncompletePosts(sData) {
                 assignedORS += parseFloat(assignments[key].quota) || 0;
             }
         });
+        
+        assignedORS += getGuestTotal(tIdx, dataObj);
         
         if (assignedORS < expectedORS) {
             incompleteCount++;
@@ -7550,6 +7605,12 @@ function exportTeacherServicePDF(tIdx) {
         }
     });
     
+    Object.entries(getGuestServices(tIdx)).forEach(([sub, g]) => {
+        if (g.total <= 0) return;
+        const classes = Object.keys(g.cells).map(c => DATA.classNames[c] || c).join(', ');
+        relevantAssignments.push([classes || 'Forfait', sub, classes ? 'Classe Entière' : 'Forfait', g.total.toFixed(1) + ' h']);
+    });
+
     if (pond > 0) {
         relevantAssignments.push([
             "Cycle Terminal",
