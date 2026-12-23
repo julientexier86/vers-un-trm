@@ -1867,6 +1867,16 @@ function calculateDynamicApports() {
         }
 
         subjectOrder.forEach(s => {
+            const manualEx = (s !== t.subject && t.extraHours && t.extraHours[s]) ? t.extraHours[s] : null;
+            if (manualEx) {
+                const hpPart = parseFloat(manualEx.hp) || 0;
+                const hsaPart = parseFloat(manualEx.hsa) || 0;
+                apports[s].hp += hpPart;
+                apports[s].hsa += hsaPart;
+                apports[s].total += (hpPart + hsaPart);
+                cumulativeHP += hpPart;
+                return;
+            }
             const alloc = allocated[s] || 0;
             if (alloc > 0) {
                 const hpPart = Math.min(alloc, Math.max(0, expectedORS - cumulativeHP));
@@ -1976,6 +1986,17 @@ function getTeacherAllocationInSubject(t, tIdx, sub) {
     }
 
     return { hp: hpPart, hsa: hsaPart, total: hpPart + hsaPart };
+}
+
+function updExtraHours(teacherIdx, sub, field, val) {
+    const t = DATA.teachers && DATA.teachers[teacherIdx];
+    if (!t) return;
+    if (!t.extraHours) t.extraHours = {};
+    if (!t.extraHours[sub]) t.extraHours[sub] = { hp: 0, hsa: 0 };
+    t.extraHours[sub][field] = parseFloat(val) || 0;
+    saveData();
+    renderRHDisc();
+    if (typeof calculateRecap === 'function') calculateRecap();
 }
 
 function assignExistingTeacherToSubject(sub, teacherIdxStr) {
@@ -2143,8 +2164,9 @@ function renderRHDisc() {
             let hsaInput = `<input type="number" class="input-inline" value="${escHtml(p.hsa)}" step="0.5" onchange="updT(${escHtml(p.idx)},'hsa',this.value)">`;
             
             if (!isPrimary) {
-                hpInput = `<span style="font-weight:bold; color:#2c3e50;">${alloc.hp.toFixed(1)}</span> <span style="font-size:0.65rem; color:#4f5b5c;">(HP)</span>`;
-                hsaInput = `<span style="font-weight:bold; color:#2c3e50;">${alloc.hsa.toFixed(1)}</span> <span style="font-size:0.65rem; color:#4f5b5c;">(HSA)</span>`;
+                const ex = (p.extraHours && p.extraHours[name]) ? p.extraHours[name] : { hp: alloc.hp, hsa: alloc.hsa };
+                hpInput = `<input type="number" class="input-inline" value="${ex.hp}" step="0.5" min="0" onchange="updExtraHours(${p.idx},${jsArg(name)},'hp',this.value)"> <span style="font-size:0.65rem; color:#4f5b5c;">(HP)</span>`;
+                hsaInput = `<input type="number" class="input-inline" value="${ex.hsa}" step="0.5" min="0" onchange="updExtraHours(${p.idx},${jsArg(name)},'hsa',this.value)"> <span style="font-size:0.65rem; color:#4f5b5c;">(HSA)</span>`;
             }
 
             tBody.innerHTML += `<tr class="row-detail">
