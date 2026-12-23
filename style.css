@@ -812,6 +812,7 @@ body.dark-mode { --light: #23224a; }
 .recap-bloc th, .recap-bloc td { text-align: left; padding: 6px 8px; }
 .recap-bloc p, .recap-bloc ul { margin: 0; font-size: .88rem; }
 .recap-bloc ul { padding-left: 18px; }
+.recap-large { grid-column: 1 / -1; }
 .recap-ecarts { grid-column: 1 / -1; border: 2px solid #b3261e; }
 .recap-alerte { color: #b3261e; font-weight: 600; white-space: nowrap; }
 body.dark-mode .recap-alerte { color: #ff9a91; }

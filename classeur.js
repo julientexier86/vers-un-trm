@@ -334,8 +334,8 @@
     T(1, 1, "DHG", `=${BE.ref(1, 2)}`, S.cle); T(1, 3, "DHG hors ULIS", "=B1-B2", S.cle); T(1, 5, "Dont auto.", `=${BE.ref(2, 3)}`, S.cle);
     TR.fusion(1, 13, 1, 15, "Année scolaire :", S.lib); TR.fusion(1, 16, 1, 18, `${DATA.config.year}-${nb(DATA.config.year) + 1}`, S.cle);
     T(2, 1, "Dont ULIS", lUlis < 0 ? 0 : `=C${t0 + lUlis}`, S.cle); T(2, 3, "Solde DHG", `=B1-S${tT}-T${tT}`, { ...S.cle, numFmt: ECART });
-    T(4, 1, "HP", nb(DATA.config.hp), S.cleSaisie); T(4, 3, "HP utilisées", `=P${tT}`, S.cle);
-    T(6, 1, "H.S.A.", nb(DATA.config.hsa), S.cleSaisie); T(6, 3, "HSA utilisées", `=Q${tT}`, S.cle); T(6, 7, "HSE possibles", "=MAX(0,D2)*36", S.cle);
+    T(4, 1, "HP", nb(DATA.config.hp), S.cleSaisie); T(4, 3, "HP utilisées", `=P${tT}`, S.cle); T(4, 5, "Solde HP", "=B4-D4", { ...S.cle, numFmt: ECART });
+    T(6, 1, "H.S.A.", nb(DATA.config.hsa), S.cleSaisie); T(6, 3, "HSA utilisées", `=Q${tT}`, S.cle); T(6, 5, "Solde HSA", "=B6-D6", { ...S.cle, numFmt: ECART }); T(6, 7, "HSE possibles", "=MAX(0,D2)*36", S.cle);
     T(7, 1, "% HSA", "=IF(B1>0,B6/B1,0)", { ...S.jaune, numFmt: "0.0%" }); T(7, 3, "% HSA utilisé", "=IF(B1>0,D6/B1,0)", { ...S.jaune, numFmt: "0.0%" });
     T(4, 15, "IMP", null, S.cleSaisie); T(5, 15, "Solde IMP", `=P4-R${tT}`, S.cle);
     T(8, 1, "Prév. élèves", "=" + somNiv(2), { ...S.jaune, numFmt: "0" }); T(8, 3, "Nbre div.", "=" + somNiv(3), { ...S.jaune, numFmt: "0" }); T(8, 5, "Moy. él./div", "=IF(D8>0,B8/D8,0)", S.jaune);

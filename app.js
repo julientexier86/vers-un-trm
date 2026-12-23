@@ -5828,7 +5828,16 @@ function renderServiceRecap() {
     const ecarts = profs.map(t => ({ t, load: getGlobalTeacherService(t.idx), due: getServiceDu(t) - num(t.decharge) - num(t.dech_ext) + num(t.hsa) }))
         .filter(x => Math.abs(x.load - x.due) > 0.05);
 
-    el.innerHTML = table('🚗 Partent en CSD', csd, 'csd', ['Enseignant', 'Discipline', 'CSD', 'Destination'],
+    // Équilibre entre la dotation notifiée et les moyens utilisés (CSD externes et décharges rectorales hors DGH)
+    const besoins = Object.values(calculateNeeds()).reduce((a, b) => a + num(b), 0);
+    const hpUse = profs.reduce((a, t) => a + getServiceDu(t) - num(t.dech_ext), 0), hsaUse = sum(profs, 'hsa');
+    const reste = besoins - hpUse - hsaUse;
+    const ligne = (nom, dispo, use) => `<tr><td>${nom}</td><td>${fmt(dispo)}</td><td>${fmt(use)}</td><td class="${dispo - use < -0.05 ? 'recap-alerte' : ''}"><b>${fmt(dispo - use).replace('-', '−')}</b></td></tr>`;
+    const cfg = DATA.config || {}, dHp = num(cfg.hp), dHsa = num(cfg.hsa);
+    const equilibre = dHp + dHsa > 0 ? `<div class="recap-bloc recap-large"><h4>⚖️ Équilibre HP / HSA <span>${reste > 0.05 ? fmt(reste) + ' restent à attribuer' : 'tous les besoins sont attribués'}</span></h4>
+        <table><thead><tr><th></th><th>Notifié</th><th>Utilisé</th><th>Solde</th></tr></thead><tbody>${ligne('HP', dHp, hpUse)}${ligne('HSA', dHsa, hsaUse)}${ligne('Total', dHp + dHsa, hpUse + hsaUse)}</tbody></table></div>` : '';
+
+    el.innerHTML = equilibre + table('🚗 Partent en CSD', csd, 'csd', ['Enseignant', 'Discipline', 'CSD', 'Destination'],
             t => t.csd_sub ? 'Interne : ' + escHtml(t.csd_sub) : 'Autre établissement')
         + table('⏱️ Heures supplémentaires (HSA)', hsa, 'hsa', ['Enseignant', 'Discipline', 'HSA', 'Service en classe'],
             t => fmt(getGlobalTeacherService(t.idx)) + (num(t.decharge) + num(t.dech_ext) > 0 ? ` + ${fmt(num(t.decharge) + num(t.dech_ext))} de décharge` : '') + (num(t.hsa) > 2 ? ' <span class="recap-alerte">plus de 2 HSA</span>' : ''))
