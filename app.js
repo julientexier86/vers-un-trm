@@ -1997,16 +1997,30 @@ function calculatePutativeDHG() {
 
     if (!DATA.additionalMeans) DATA.additionalMeans = { total: 0 };
     DATA.additionalMeans.total = 0;
-    if (typeof setGlobalDHG === 'function') {
-        setGlobalDHG(totalPutative);
-    } else {
-        DATA.config.total = totalPutative;
-        saveData();
-        if (typeof calculateRecap === 'function') calculateRecap();
-    }
+
+    const hsaPct = parseFloat(document.getElementById('putative-hsa-pct')?.value ?? 10) || 0;
+    const hsaVal = Math.round((totalPutative * (hsaPct / 100)) * 2) / 2;
+    const hpVal = Math.max(0, totalPutative - hsaVal);
+
+    if (!DATA.config) DATA.config = { year: new Date().getFullYear(), total: 0, hp: 0, hsa: 0 };
+    DATA.config.total = totalPutative;
+    DATA.config.hp = hpVal;
+    DATA.config.hsa = hsaVal;
+
+    const dhgInp = document.getElementById('global-dhg-display');
+    const hpInp = document.getElementById('global-hp');
+    const hsaInp = document.getElementById('global-hsa');
+    if (dhgInp) dhgInp.value = totalPutative;
+    if (hpInp) hpInp.value = hpVal;
+    if (hsaInp) hsaInp.value = hsaVal;
+
+    saveData();
+    if (typeof renderStructure === 'function') renderStructure();
+    if (typeof calculateRecap === 'function') calculateRecap();
+
     const info = document.getElementById('putative-dhg-info');
     if (info) {
-        info.innerText = `DGH putative : ${totalPutative.toFixed(1)} h (${totalPlancher.toFixed(1)} h planchers + ${totalMarge.toFixed(1)} h marge d'autonomie)`;
+        info.innerText = `DGH putative : ${totalPutative.toFixed(1)} h (${totalPlancher.toFixed(1)} h planchers + ${totalMarge.toFixed(1)} h marge | ${hpVal.toFixed(1)} h HP + ${hsaVal.toFixed(1)} h HSA)`;
     }
 }
 
