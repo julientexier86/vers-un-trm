@@ -3515,6 +3515,7 @@ function exportCurrentPage(type) {
         // A. Sous-vue "Par Enseignant" (Cartes visuelles)
         if (typeof currentRepartitionView !== 'undefined' && currentRepartitionView === 'profs') {
             if (type === 'excel') {
+                if (DATA.type === 'college') return exportClasseurDHG();
                 uiAlert("⛔ Export Excel impossible sur la vue 'Cartes Enseignants'.\n\nCette vue est graphique. Utilisez l'export PDF pour imprimer les fiches, ou passez en vue 'Par Matière' pour un export Excel.");
                 return;
             }
@@ -3619,6 +3620,8 @@ function getExcelAlpha(colIndex) {
 }
 
 function exportRepartitionMatiereExcel() {
+    // Collège : classeur interconnecté avec Besoins et TRMD (classeur.js)
+    if (DATA.type === 'college' && typeof exportClasseurDHG === 'function') return exportClasseurDHG();
     const wb = XLSX.utils.book_new();
     const roots = DATA.subjects.filter(s => !DATA.subjectMeta[s]?.parent).sort();
 
