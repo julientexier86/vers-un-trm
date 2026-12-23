@@ -2149,6 +2149,7 @@ function renderRHDisc() {
                     ${nameHTML}
                     ${isPrimary ? btnBmp + " " + btnCsd : ""}
                     <span style="font-size:0.75rem; color:#5f6b6c; margin-left:5px;">(${escHtml(p.status)})</span>
+                    <button onclick="delT(${p.idx})" title="Supprimer cet enseignant" style="margin-left:6px; border:none; background:#fee2e2; color:#b91c1c; border-radius:4px; padding:1px 6px; font-size:0.7rem; cursor:pointer;">✕</button>
                 </td>
                 <td colspan="2"></td>
                 <td>
