@@ -1801,7 +1801,7 @@ function autoDispatchServices() {
 }
 
 function isHorsDHG(t) {
-    return /document/i.test(t?.subject || '') || /documentaliste/i.test(t?.status || '');
+    return /document/i.test(t?.subject || '') || /documentaliste|intervenant/i.test(t?.status || '');
 }
 
 function calculateDynamicApports() {
