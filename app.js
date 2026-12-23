@@ -1639,6 +1639,7 @@ function autoDispatchServices() {
             }
             if (chosen) {
                 DATA.assignments[`${blk.classId}|${s}`] = chosen.t.name;
+                DATA.assignments[`${s}_${blk.classId}_${chosen.idx}`] = { quota: blk.hrs };
                 teacherLoad[chosen.idx] += blk.hrs;
             } else {
                 if (!bmpReport[s]) bmpReport[s] = { hours: 0, classes: [] };
@@ -1648,12 +1649,22 @@ function autoDispatchServices() {
         });
     });
 
-    // Mettre à jour les HSA calculées (plafonnées à 2h)
+    // Mettre à jour les HSA calculées (plafonnées à 2h) + lister HSA et CSD sortants
+    const hsaList = [];
+    const csdOutList = [];
     DATA.teachers.forEach((t, idx) => {
         if (isHorsDHG(t)) return;
         const expectedORS = (parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
         const load = teacherLoad[idx] || 0;
-        t.hsa = load > expectedORS ? Math.min(2, Math.round((load - expectedORS) * 2) / 2) : 0;
+        if (load > expectedORS + 0.05) {
+            t.hsa = Math.min(2, Math.round((load - expectedORS) * 2) / 2);
+            hsaList.push(`${t.name} (${t.subject} : +${t.hsa.toFixed(1)}h HSA)`);
+        } else {
+            t.hsa = 0;
+            if (expectedORS > 0 && load < expectedORS - 0.05) {
+                csdOutList.push(`${t.name} (${t.subject} : ${(expectedORS - load).toFixed(1)}h dispo pour CSD)`);
+            }
+        }
     });
 
     saveData();
@@ -1665,19 +1676,31 @@ function autoDispatchServices() {
     const reportEl = document.getElementById('auto-dispatch-bmp-report');
     if (reportEl) {
         const entries = Object.entries(bmpReport);
+        const totalBmp = entries.reduce((a, [, v]) => a + v.hours, 0);
+        let html = '';
         if (entries.length === 0) {
-            reportEl.innerHTML = `<div style="padding:12px 16px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-size:0.88rem;">
-                ✅ <strong>Dispatch terminé :</strong> Toutes les classes sont couvertes par les titulaires (dans la limite de ORS + 2 HSA). Aucun BMP nécessaire !
+            html += `<div style="padding:10px 14px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-size:0.86rem; margin-bottom:8px;">
+                ✅ <strong>Aucun BMP nécessaire :</strong> Toutes les classes sont couvertes par les titulaires (dans la limite de ORS + 2 HSA).
             </div>`;
         } else {
-            const totalBmp = entries.reduce((a, [, v]) => a + v.hours, 0);
-            reportEl.innerHTML = `<div style="padding:14px 16px; background:#fff7ed; border:1px solid #fdba74; border-radius:8px; color:#9a3412; font-size:0.86rem;">
-                <div style="font-weight:700; margin-bottom:6px;">📢 Postes / Heures à pourvoir en BMP (${totalBmp.toFixed(1)} h — ${(totalBmp / 18).toFixed(2)} ETP)</div>
+            html += `<div style="padding:12px 14px; background:#fff7ed; border:1px solid #fdba74; border-radius:8px; color:#9a3412; font-size:0.85rem; margin-bottom:8px;">
+                <div style="font-weight:700; margin-bottom:4px;">📢 Postes / Heures à pourvoir en BMP (${totalBmp.toFixed(1)} h — ${(totalBmp / 18).toFixed(2)} ETP)</div>
                 <ul style="margin:0; padding-left:18px;">
                     ${entries.map(([sub, data]) => `<li><strong>${sub}</strong> : ${data.hours.toFixed(1)} h non couvertes → ${data.classes.join(', ')}</li>`).join('')}
                 </ul>
             </div>`;
         }
+        if (hsaList.length > 0) {
+            html += `<div style="padding:10px 14px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; color:#1e40af; font-size:0.83rem; margin-bottom:8px;">
+                <strong>⏱️ Enseignants avec HSA attribuées (${hsaList.length}) :</strong> ${hsaList.join(' | ')}
+            </div>`;
+        }
+        if (csdOutList.length > 0) {
+            html += `<div style="padding:10px 14px; background:#fefce8; border:1px solid #fde047; border-radius:8px; color:#854d0e; font-size:0.83rem;">
+                <strong>🚗 Enseignants en sous-service / CSD sortant (${csdOutList.length}) :</strong> ${csdOutList.join(' | ')}
+            </div>`;
+        }
+        reportEl.innerHTML = html;
     }
     } catch (e) {
         alert("Erreur lors du dispatch : " + e.message);
