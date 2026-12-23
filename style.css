@@ -819,3 +819,39 @@ body.dark-mode .recap-alerte { color: #ff9a91; }
 .recap-taux { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; font-size: .88rem; }
 .recap-taux input { width: 84px; padding: 6px 8px; }
 .recap-ecarts .btn { margin-top: 12px; }
+
+/* Idées pour la marge (Tableau de bord) */
+#idees-marge { flex: 1 1 100%; min-width: 0; }
+#idees-marge h4 { margin: 22px 0 8px; }
+.marge-intro { margin: 0 0 14px; }
+.marge-idees { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; }
+.marge-idee { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px; border: 1px solid var(--field, var(--line)); border-radius: 12px; background: var(--bg-card); color: var(--text-main); font: inherit; cursor: pointer; }
+.marge-idee:hover { border-color: var(--secondary); }
+.marge-idee[aria-pressed="true"] { border-color: var(--secondary); box-shadow: inset 0 0 0 2px var(--secondary); }
+.marge-idee span { font-size: .85rem; color: var(--text-muted); line-height: 1.4; }
+.marge-idee em { margin-top: auto; font-style: normal; font-weight: 600; font-size: .85rem; color: var(--success); }
+.marge-idee em.non, .marge-etat.non { color: #b3261e; }
+body.dark-mode .marge-idee em.non, body.dark-mode .marge-etat.non { color: #ff9a91; }
+.marge-tableau { overflow-x: auto; }
+.marge-tableau table { width: 100%; border-collapse: collapse; }
+.marge-tableau th, .marge-tableau td { text-align: left; vertical-align: top; padding: 10px 8px; border-bottom: 1px solid var(--line); min-width: 190px; }
+.marge-tableau th:first-child { min-width: 96px; }
+.marge-tableau small { display: block; text-transform: none; letter-spacing: normal; font-weight: 400; font-size: .78rem; color: var(--text-muted); margin-bottom: 4px; }
+.marge-tableau select { width: 100%; margin: 0; }
+.marge-tableau p { margin: 6px 0 0; font-size: .82rem; line-height: 1.4; }
+.marge-resultat { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--light); }
+.marge-resultat ul { margin: 12px 0 0; padding-left: 18px; line-height: 1.5; }
+.marge-chiffres { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: flex-end; }
+.marge-chiffres span { display: block; font-size: .8rem; color: var(--text-muted); }
+.marge-chiffres b { font-size: 1.25rem; }
+.marge-etat { font-weight: 600; color: var(--success); }
+.marge-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.marge-vide, .marge-note { margin: 0; font-size: .85rem; color: var(--text-muted); }
+.marge-note { margin-top: 12px; }
+@media (max-width: 760px) {
+  .marge-tableau thead { display: none; }
+  .marge-tableau table, .marge-tableau tbody { display: block; width: 100%; min-width: 0; white-space: normal; }
+  .marge-tableau th:first-child, .marge-tableau td { min-width: 0; white-space: normal; }
+  .marge-tableau tr, .marge-tableau th, .marge-tableau td { display: block; min-width: 0; }
+  .marge-tableau td::before { content: attr(data-label); font-weight: 600; }
+}

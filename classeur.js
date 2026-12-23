@@ -559,6 +559,12 @@
       const morceaux = [ors, ...[csd, ara].filter(Boolean)];
       P[c + 28] = morceaux.length > 1 ? "=" + morceaux.join("-") : ors;
     });
+    // BMP à demander (heures d'un scénario encore sans professeur)
+    const servi = DATA.teachers.reduce((x, t, i) => x + (isHorsDHG(t) ? 0 : getGlobalTeacherService(i) + nb(t.decharge)), 0), decouvert = Object.values(besoins).reduce((x, y) => x + nb(y), 0) - servi;
+    if (decouvert > 0.05) Object.entries(DATA.bmpDemandes || {}).forEach(([s, x]) => {
+      const g = GABARIT.find(y => y[0] === racine(s)); if (!g || !(nb(x) > 0)) return;
+      ajoute(g[1] + 58, nb(x)); note(g[2], `BMP à demander ${rond(nb(x))}h`);
+    });
     Object.entries(cumul).forEach(([cle, x]) => { const [a, b] = cle.split("!"); if (b) T[b] = x; else R[a] = x; });
     Object.entries(notes).forEach(([l, t]) => { T["P" + l] = t.join("\n"); });
     return V;

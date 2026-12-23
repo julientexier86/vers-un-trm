@@ -102,6 +102,10 @@ Les scénarios (manuels et automatiques) sont **embarqués dans le fichier `.dat
 
 ---
 
+### Idées pour la marge
+
+Sur le Tableau de bord, le panneau « Idées pour la marge » (`marge.js`) chiffre des modalités de groupes en français, maths et anglais : heure de soutien ou atelier, barrette, demi-classe, co-enseignement. Il attribue les heures d'abord aux CSD récupérables dans la discipline, puis aux HSA (2 au plus par professeur), et signale le reste comme BMP à demander. Le résultat s'enregistre dans le comparateur de scénarios, sans modifier la version en cours.
+
 ## Exports
 
 - **Excel** (`.xlsx`, via xlsx-js-style) : structure, grille horaire, répartition, professeurs, bilan.
