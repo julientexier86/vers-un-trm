@@ -7127,6 +7127,69 @@ function drawScenariosChart() {
     });
 }
 
+function generateAutoScenarios() {
+    if (!DATA || !DATA.structure) return;
+    const totalDhg = parseFloat(DATA.config?.total || 0);
+    const totalDiv = DATA.structure.reduce((a, l) => a + (parseInt(l.div) || 0), 0);
+    const needs = typeof calculateNeeds === 'function' ? calculateNeeds() : {};
+    const currentConso = Object.values(needs).reduce((a, b) => a + (parseFloat(b) || 0), 0);
+
+    // Calcul du besoin strict planchers
+    let floorConso = 0;
+    DATA.structure.forEach(l => {
+        const div = parseInt(l.div) || 0;
+        DATA.subjects.forEach(s => {
+            const m = DATA.subjectMeta?.[s];
+            if (!m || m.isEds || m.mode !== 'div') return;
+            if (m.levels && !m.levels.includes(l.level)) return;
+            floorConso += div * (typeof getFloorHours === 'function' ? getFloorHours(l.level, s) : 0);
+        });
+    });
+
+    const hpTotal = (DATA.teachers || []).filter(t => !isHorsDHG(t)).reduce((a, t) => a + Math.max(0, (parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.dech_ext) || 0)), 0);
+    const hsaTotal = (DATA.teachers || []).filter(t => !isHorsDHG(t)).reduce((a, t) => a + (parseFloat(t.hsa) || 0), 0);
+    const baseData = JSON.parse(JSON.stringify(DATA));
+
+    const autoList = [
+        {
+            id: Date.now() + 1,
+            name: "1. Strict Planchers (Économie)",
+            note: "Horaires planchers officiels sans marge d'autonomie",
+            totalDhg, div: totalDiv, conso: floorConso || currentConso * 0.9,
+            marge: totalDhg - (floorConso || currentConso * 0.9),
+            hp: hpTotal, hsa: 0,
+            hsaRatio: 0,
+            data: baseData
+        },
+        {
+            id: Date.now() + 2,
+            name: "2. Équilibre Actuel",
+            note: "Configuration actuelle de votre établissement",
+            totalDhg, div: totalDiv, conso: currentConso,
+            marge: totalDhg - currentConso,
+            hp: hpTotal, hsa: hsaTotal,
+            hsaRatio: totalDhg > 0 ? (hsaTotal / totalDhg) * 100 : 0,
+            data: baseData
+        },
+        {
+            id: Date.now() + 3,
+            name: "3. Sauvegarde Postes (+Autonomie)",
+            note: "Mobilise la marge disponible en dédoublements / maintien de poste",
+            totalDhg, div: totalDiv, conso: Math.max(currentConso, totalDhg),
+            marge: totalDhg - Math.max(currentConso, totalDhg),
+            hp: Math.max(hpTotal, totalDhg - hsaTotal), hsa: hsaTotal,
+            hsaRatio: totalDhg > 0 ? (hsaTotal / totalDhg) * 100 : 0,
+            data: baseData
+        }
+    ];
+
+    const existing = typeof getScenarios === 'function' ? getScenarios() : [];
+    const merged = [...existing, ...autoList];
+    try { localStorage.setItem('DHG_Scenarios_V9', JSON.stringify(merged)); } catch (_) {}
+    if (typeof setBaselineScenario === 'function') setBaselineScenario(autoList[1].id);
+    renderScenariosTable();
+}
+
 function renderScenariosTable() {
     const tbody = document.getElementById('scenarios-comparison-body');
     if (!tbody) return;
