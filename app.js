@@ -1399,6 +1399,8 @@ function toggleOv(c){
     if(activeTab) changeTab(activeTab, window.lastActiveGridTab);
 }
 function updOv(c,s,k,v){ 
+    if (!DATA.classOverrides[c]) DATA.classOverrides[c] = {};
+    if (!DATA.classOverrides[c][s]) DATA.classOverrides[c][s] = { base: 0, marge: 0, coef: 1.0 };
     DATA.classOverrides[c][s][k] = parseFloat(v)||0; 
     saveData(); 
 	updateGridCounter();
