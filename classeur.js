@@ -468,6 +468,15 @@
     });
 
     // ----- Besoins par classe -----
+    // Le modèle sépare l'heure en classe entière et l'heure en groupe, comptée deux fois (français 4e : 3,5 | 1 = 5,5 h).
+    // Dans l'application, la marge est l'heure prof ajoutée : 4,5 + 1. En sciences et techno, elle finance un groupe de plus, en ligne « Autre ».
+    const groupeEnPlus = s => ["Techno", "Phys-Chi", "SVT"].includes(racine(s));
+    const horaire = (c, niv, s) => {
+      const x = DATA.classOverrides?.[c]?.[s] || DATA.levelConfig[niv]?.[s] || {}, h = getHoursForClassSubject(c, niv, s), m = nb(x.marge), b = nb(x.base);
+      if (!(m > 0) || !(b >= m) || nb(x.coef || 1) !== 1) return { plein: h, groupe: 0, autre: 0 };
+      return groupeEnPlus(s) ? { plein: b, groupe: 0, autre: m } : { plein: b - m, groupe: m, autre: 0 };
+    };
+    const suivante = col => XLSX.utils.encode_col(XLSX.utils.decode_col(col) + 1);
     const autres = {}, partiel = {}; // partiel[matière][niveau] : ouverte dans une partie des classes, donc en ligne « Autre »
     DATA.subjects.forEach(s => {
       const g = GABARIT.find(x => x[0] === racine(s)); if (!g || !(nb(besoins[s]) > 0) || /unss/i.test(s)) return;
@@ -479,7 +488,12 @@
         const h = classes[n].map(c => (meta(s).levels && !meta(s).levels.includes(l.level) ? 0 : getHoursForClassSubject(c, l.level, s)));
         const actives = h.filter(x => x > 0).length;
         (partiel[s] = partiel[s] || {})[n] = actives > 0 && actives < h.length;
-        h.forEach((x, i) => plus(col + (partiel[s][n] ? lRep[n] + 5 : lRep[n] + i), x));
+        h.forEach((x, i) => {
+          if (partiel[s][n]) { plus(col + (lRep[n] + 5), x); return; }
+          if (!(x > 0)) return;
+          const d = horaire(classes[n][i], l.level, s);
+          plus(col + (lRep[n] + i), d.plein); plus(suivante(col) + (lRep[n] + i), d.groupe); plus(col + (lRep[n] + 5), d.autre);
+        });
         ecrit += h.reduce((a, b) => a + b, 0);
       });
       if (Math.abs(nb(besoins[s]) - ecrit) > 0.01) autres[col] = (autres[col] || 0) + nb(besoins[s]) - ecrit; // barrettes
@@ -526,7 +540,10 @@
       P[c + 2] = court(t);
       const place = (s, cId, h) => {
         const n = classes.findIndex(x => x.includes(cId)), nv = niveaux.findIndex(x => x.level === cId);
-        if (n >= 0) met(partiel[s]?.[n] ? lSer[n] + 4 : lSer[n] + classes[n].indexOf(cId), h);
+        if (n >= 0) {
+          const d = horaire(cId, niveaux[n].level, s), enPlus = d.autre > 0 ? Math.max(0, h - d.plein) : 0;
+          met(partiel[s]?.[n] ? lSer[n] + 4 : lSer[n] + classes[n].indexOf(cId), h - enPlus); met(lSer[n] + 4, enPlus);
+        }
         else met(nv >= 0 ? lSer[nv] + 4 : 25, h);
       };
       Object.keys(DATA.assignments).forEach(key => {
