@@ -1689,7 +1689,7 @@ function autoDispatchServices() {
         } else {
             t.hsa = 0;
             if (expectedORS > 0 && load < expectedORS - 0.05) {
-                csdOutList.push(`${t.name} (${t.subject} : ${(expectedORS - load).toFixed(1)}h dispo pour CSD)`);
+                csdOutList.push(`<li><strong>${t.name}</strong> (${t.subject}) : ${(expectedORS - load).toFixed(1)} h dispo pour CSD</li>`);
             }
         }
     });
@@ -1723,8 +1723,11 @@ function autoDispatchServices() {
             </div>`;
         }
         if (csdOutList.length > 0) {
-            html += `<div style="padding:10px 14px; background:#fefce8; border:1px solid #fde047; border-radius:8px; color:#854d0e; font-size:0.83rem;">
-                <strong>🚗 Enseignants en sous-service / CSD sortant (${csdOutList.length}) :</strong> ${csdOutList.join(' | ')}
+            html += `<div style="padding:12px 14px; background:#fefce8; border:1px solid #fde047; border-radius:8px; color:#854d0e; font-size:0.84rem; margin-top:8px;">
+                <div style="font-weight:700; margin-bottom:6px;">🚗 Enseignants en sous-service / CSD sortant (${csdOutList.length}) :</div>
+                <ul style="margin:0; padding-left:18px; list-style-type:'- ';">
+                    ${csdOutList.join('')}
+                </ul>
             </div>`;
         }
         reportEl.innerHTML = html;
