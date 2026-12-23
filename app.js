@@ -1659,8 +1659,13 @@ function autoDispatchServices() {
         }
 
         classBlocks.forEach(blk => {
-            // Priorité : prof qui n'a pas encore atteint son ORS, puis prof qui a de la marge jusqu'à +2 HSA
+            // Priorité 1 : prof qui n'a pas encore atteint son ORS (hors le plus jeune si d'autres peuvent compléter)
             let chosen = profs.find(p => (teacherLoad[p.idx] + blk.hrs) <= p.expectedORS + 0.01);
+            // Priorité 2 : si un prof (non dernier) est encore sous son ORS (ex: 17h/18h), lui donner une classe même avec HSA (<= +2 HSA) pour éviter tout sous-service
+            if (!chosen) {
+                chosen = profs.find((p, pIdx) => pIdx < profs.length - 1 && teacherLoad[p.idx] < p.expectedORS - 0.05 && (teacherLoad[p.idx] + blk.hrs) <= p.maxCap + 0.01);
+            }
+            // Priorité 3 : n'importe quel prof ayant de la marge jusqu'à +2 HSA
             if (!chosen) {
                 chosen = profs.find(p => (teacherLoad[p.idx] + blk.hrs) <= p.maxCap + 0.01);
             }
