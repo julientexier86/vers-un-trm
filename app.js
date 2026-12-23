@@ -6161,7 +6161,7 @@ function renderRepartitionMatieres(container) {
                     return `<td style="border:1px solid #ddd; padding:4px; background:${val > 0 ? '#e3f2fd' : 'white'};">
                                 <input type="number" step="0.5" value="${escHtml(val === 0 ? '' : val)}" 
                                        placeholder="0"
-                                       style="width:50px; text-align:center; border:1px solid ${val > 0 ? '#90caf9' : '#eee'}; font-weight:${val > 0 ? 'bold' : 'normal'};"
+                                       style="width:62px; padding:6px 2px; text-align:center; border:1px solid ${val > 0 ? '#90caf9' : '#eee'}; font-weight:${val > 0 ? 'bold' : 'normal'};"
                                        ${action}>
                             </td>`;
                 }).join('');
