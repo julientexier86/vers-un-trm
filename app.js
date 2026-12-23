@@ -1181,6 +1181,38 @@ async function addSubject(){ const s=(await uiPrompt("Nom ?")); if(s && !DATA.su
     saveData(); renderGridSystem(); renderRH(); renderSubjectsConfig(); 
 } }
 
+function cleanDuplicateSubjects() {
+    const mergeMap = {
+        'CLASS': 'Français', 'MODERN': 'Français', 'LETTRES': 'Français', 'LET MODERN': 'Français', 'LET CLASS': 'Français',
+        'MUSICA': 'Education Musicale', 'PLAST': 'Arts Plast.'
+    };
+    const toRemove = DATA.subjects.filter(s => mergeMap[s.toUpperCase()] && DATA.subjects.includes(mergeMap[s.toUpperCase()]));
+    if (toRemove.length === 0) return alert("✅ Aucun doublon détecté (CLASS, MODERN, MUSICA, PLAST).");
+    if (!confirm(`Fusionner et supprimer ${toRemove.length} doublon(s) (${toRemove.join(', ')}) vers leurs matières principales (Français, Education Musicale, Arts Plast.) ?`)) return;
+
+    toRemove.forEach(dup => {
+        const target = mergeMap[dup.toUpperCase()];
+        (DATA.teachers || []).forEach(t => { if (t.subject === dup) t.subject = target; });
+        Object.keys(DATA.assignments || {}).forEach(k => {
+            if (k.endsWith('|' + dup)) {
+                const cls = k.split('|')[0];
+                if (!DATA.assignments[cls + '|' + target]) DATA.assignments[cls + '|' + target] = DATA.assignments[k];
+                delete DATA.assignments[k];
+            }
+        });
+        DATA.subjects = DATA.subjects.filter(s => s !== dup);
+        delete DATA.subjectMeta[dup];
+        Object.keys(DATA.levelConfig || {}).forEach(l => delete DATA.levelConfig[l][dup]);
+    });
+    saveData();
+    renderSubjectsConfig();
+    renderGridSystem();
+    renderRH();
+    if (typeof renderRHDisc === 'function') renderRHDisc();
+    if (typeof calculateRecap === 'function') calculateRecap();
+    alert(`✅ ${toRemove.length} doublon(s) nettoyé(s) !`);
+}
+
 async function delSubject(s) { if((await uiConfirm("Supprimer ?"))) { DATA.subjects=DATA.subjects.filter(sub=>sub!==s); delete DATA.subjectMeta[s]; Object.keys(DATA.levelConfig).forEach(l=>delete DATA.levelConfig[l][s]); saveData(); renderSubjectsConfig(); renderGridSystem(); renderRH(); } }
 function openBarrettesModal(levelName) {
     if (!DATA.barrettes) DATA.barrettes = [];
