@@ -1779,8 +1779,6 @@ function autoDispatchServices() {
     });
 
     // Mettre à jour les HSA calculées et les CSD sortants automatiquement
-    const hsaList = [];
-    const csdOutList = [];
     DATA.teachers.forEach((t, idx) => {
         if (isHorsDHG(t)) return;
         // Le CSD manuel est déduit du service : t.csd ne contient plus que lui à ce stade
@@ -1789,12 +1787,10 @@ function autoDispatchServices() {
         t.hsa = 0;
         if (load > baseORS + 0.05) {
             t.hsa = Math.round((load - baseORS) * 2) / 2;
-            hsaList.push(`${t.name} (${t.subject} : +${t.hsa.toFixed(1)}h HSA)`);
         } else if (baseORS > 0 && load < baseORS - 0.05) {
             t.csdAuto = Math.round((baseORS - load) * 2) / 2;
             t.csd += t.csdAuto;
         }
-        if (t.csd > 0) csdOutList.push(`<li><strong>${escHtml(t.name)}</strong> (${escHtml(t.subject)}) : ${t.csd.toFixed(1)} h en CSD sortant</li>`);
     });
 
     saveData();
@@ -1817,19 +1813,6 @@ function autoDispatchServices() {
                 <div style="font-weight:700; margin-bottom:4px;">📢 Postes / Heures à pourvoir en BMP (${totalBmp.toFixed(1)} h — ${(totalBmp / 18).toFixed(2)} ETP)</div>
                 <ul style="margin:0; padding-left:18px;">
                     ${entries.map(([sub, data]) => `<li><strong>${sub}</strong> : ${data.hours.toFixed(1)} h non couvertes → ${data.classes.join(', ')}</li>`).join('')}
-                </ul>
-            </div>`;
-        }
-        if (hsaList.length > 0) {
-            html += `<div style="padding:10px 14px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; color:#1e40af; font-size:0.83rem; margin-bottom:8px;">
-                <strong>⏱️ Enseignants avec HSA attribuées (${hsaList.length}) :</strong> ${hsaList.join(' | ')}
-            </div>`;
-        }
-        if (csdOutList.length > 0) {
-            html += `<div style="padding:12px 14px; background:#fefce8; border:1px solid #fde047; border-radius:8px; color:#854d0e; font-size:0.84rem; margin-top:8px;">
-                <div style="font-weight:700; margin-bottom:6px;">🚗 Enseignants en sous-service / CSD sortant (${csdOutList.length}) :</div>
-                <ul style="margin:0; padding-left:18px; list-style-type:'- ';">
-                    ${csdOutList.join('')}
                 </ul>
             </div>`;
         }
@@ -5821,7 +5804,37 @@ function switchRepartitionView(view) {
     renderRepartition();
 }
 
+// Récapitulatif permanent : CSD, HSA et fiches qui ne correspondent plus aux heures de la grille
+function renderServiceRecap() {
+    const el = document.getElementById('service-recap');
+    if (!el || !DATA) return;
+    const num = v => parseFloat(v) || 0;
+    const fmt = v => v.toFixed(2).replace(/\.?0+$/, '').replace('.', ',') + ' h';
+    const profs = DATA.teachers.map((t, idx) => ({ ...t, idx })).filter(t => !isHorsDHG(t));
+    const byHours = key => profs.filter(t => num(t[key]) > 0).sort((a, b) => num(b[key]) - num(a[key]) || a.name.localeCompare(b.name));
+    const sum = (list, key) => list.reduce((a, t) => a + num(t[key]), 0);
+
+    const table = (title, list, key, headers, extra) => `<div class="recap-bloc">
+        <h4>${title} <span>${list.length} enseignant${list.length > 1 ? 's' : ''}, ${fmt(sum(list, key))}</span></h4>
+        ${list.length ? `<table><thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+        ${list.map(t => `<tr><td>${escHtml(t.name)}</td><td>${escHtml(t.subject)}</td><td><b>${fmt(num(t[key]))}</b></td><td>${extra(t)}</td></tr>`).join('')}
+        </tbody></table>` : '<p>Aucun.</p>'}</div>`;
+
+    const csd = byHours('csd'), hsa = byHours('hsa');
+    // Écart entre la fiche (ORS - CSD - décharges + HSA) et les heures réellement attribuées
+    const ecarts = profs.map(t => ({ t, load: getGlobalTeacherService(t.idx), due: getServiceDu(t) - num(t.decharge) - num(t.dech_ext) + num(t.hsa) }))
+        .filter(x => Math.abs(x.load - x.due) > 0.05);
+
+    el.innerHTML = table('🚗 Partent en CSD', csd, 'csd', ['Enseignant', 'Discipline', 'CSD', 'Destination'],
+            t => t.csd_sub ? 'Interne : ' + escHtml(t.csd_sub) : 'Autre établissement')
+        + table('⏱️ Heures supplémentaires (HSA)', hsa, 'hsa', ['Enseignant', 'Discipline', 'HSA', 'Service en classe'],
+            t => fmt(getGlobalTeacherService(t.idx)) + (num(t.decharge) + num(t.dech_ext) > 0 ? ` + ${fmt(num(t.decharge) + num(t.dech_ext))} de décharge` : '') + (num(t.hsa) > 2 ? ' <span class="recap-alerte">plus de 2 HSA</span>' : ''))
+        + (ecarts.length ? `<div class="recap-bloc recap-ecarts"><h4>⚠️ Fiches à ajuster <span>HSA ou CSD ne correspondent plus à la grille</span></h4><ul>
+        ${ecarts.map(x => `<li><b>${escHtml(x.t.name)}</b> : ${fmt(x.load)} attribuées, ${fmt(x.due)} d'après sa fiche (${x.load > x.due ? '+' : '−'}${fmt(Math.abs(x.load - x.due))})</li>`).join('')}</ul></div>` : '');
+}
+
 function renderRepartition() {
+    renderServiceRecap();
     const container = document.getElementById('repartition-content');
     if (!container) return;
     container.innerHTML = '';
@@ -6261,6 +6274,7 @@ function updateDechargeFromGrid(tIdx, val, inputElement) {
     if (teacher) {
         teacher.decharge = parseFloat(val) || 0;
         saveData();
+        renderServiceRecap();
         
         // Mise à jour visuelle des totaux de la ligne
         if (inputElement) {
@@ -6481,6 +6495,7 @@ function updateCoTeaching(sub, colId, tIdx, val, inputElement) {
     const columns = [...row.querySelectorAll('input[data-col]')].map(i => ({ id: i.dataset.col }));
     row.querySelector('[data-tot-mat]').innerText = getSubjectServiceTotal(tIdx, sub, columns).toFixed(1);
     refreshServiceTotals(tIdx);
+    renderServiceRecap();
 
     const cell = [...inputElement.closest('table').querySelectorAll('[data-reliquat]')].find(c => c.dataset.reliquat === colId);
     if (cell) {

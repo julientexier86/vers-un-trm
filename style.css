@@ -802,3 +802,16 @@ body.dark-mode { --light: #23224a; }
     .kpi-container { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .card > div[style*="grid-template-columns"] { grid-template-columns: 1fr !important; }
 }
+
+/* Récapitulatif CSD / HSA en tête de la Répartition de Services */
+.service-recap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; margin-bottom: 24px; align-items: start; }
+.recap-bloc { border: 1px solid var(--line); border-radius: 12px; padding: 14px; overflow-x: auto; min-width: 0; }
+.recap-bloc h4 { margin: 0 0 8px; }
+.recap-bloc h4 span { font-weight: 400; font-size: .85rem; color: var(--text-muted); }
+.recap-bloc table { width: 100%; font-size: .85rem; }
+.recap-bloc th, .recap-bloc td { text-align: left; padding: 6px 8px; }
+.recap-bloc p, .recap-bloc ul { margin: 0; font-size: .88rem; }
+.recap-bloc ul { padding-left: 18px; }
+.recap-ecarts { grid-column: 1 / -1; border: 2px solid #b3261e; }
+.recap-alerte { color: #b3261e; font-weight: 600; white-space: nowrap; }
+body.dark-mode .recap-alerte { color: #ff9a91; }
