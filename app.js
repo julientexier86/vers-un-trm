@@ -1735,20 +1735,24 @@ function autoDispatchServices() {
         }
     });
 
-    // Mettre à jour les HSA calculées (plafonnées à 2h) + lister HSA et CSD sortants
+    // Mettre à jour les HSA calculées et les CSD sortants automatiquement
     const hsaList = [];
     const csdOutList = [];
     DATA.teachers.forEach((t, idx) => {
         if (isHorsDHG(t)) return;
-        const expectedORS = (parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
+        const baseORS = (parseFloat(t.ors) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
         const load = teacherLoad[idx] || 0;
-        if (load > expectedORS + 0.05) {
-            t.hsa = Math.round((load - expectedORS) * 2) / 2;
+        if (load > baseORS + 0.05) {
+            t.hsa = Math.round((load - baseORS) * 2) / 2;
+            t.csd = 0;
             hsaList.push(`${t.name} (${t.subject} : +${t.hsa.toFixed(1)}h HSA)`);
         } else {
             t.hsa = 0;
-            if (expectedORS > 0 && load < expectedORS - 0.05) {
-                csdOutList.push(`<li><strong>${t.name}</strong> (${t.subject}) : ${(expectedORS - load).toFixed(1)} h dispo pour CSD</li>`);
+            if (baseORS > 0 && load < baseORS - 0.05) {
+                t.csd = Math.round((baseORS - load) * 2) / 2;
+                csdOutList.push(`<li><strong>${t.name}</strong> (${t.subject}) : ${t.csd.toFixed(1)} h en CSD sortant</li>`);
+            } else {
+                t.csd = 0;
             }
         }
     });
