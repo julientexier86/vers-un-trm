@@ -1585,6 +1585,10 @@ function renameSubject(oldName, newName) {
 // ------------------------------------------------------------------------------------------------
 // VUE PILOTAGE (DISCIPLINE) - Double-valence & Complément de service interne
 // ------------------------------------------------------------------------------------------------
+function isHorsDHG(t) {
+    return /document/i.test(t?.subject || '') || /documentaliste/i.test(t?.status || '');
+}
+
 function calculateDynamicApports() {
     const apports = {};
     DATA.subjects.forEach(s => {
@@ -1592,6 +1596,7 @@ function calculateDynamicApports() {
     });
     
     (DATA.teachers || []).forEach((t, tIdx) => {
+        if (isHorsDHG(t)) return;
         const ors = parseFloat(t.ors || 0);
         const thsa = parseFloat(t.hsa || 0);
         const csd = parseFloat(t.csd || 0);
@@ -2388,7 +2393,7 @@ async function importEdtCsv(input) {
             const hsa = idxHsa !== -1 ? Math.max(0, parseEdtDuration(cols[idxHsa])) : 0;
             const subject = idxDisc !== -1 ? mapEdtDiscipline(cols[idxDisc]) : (DATA.subjects[0] || '');
             const rawStatut = idxStatut !== -1 ? (cols[idxStatut] || '') : '';
-            const status = /agr/i.test(rawStatut) ? 'Agrégé' : (/bmp|tzr|contractuel/i.test(rawStatut) ? rawStatut : 'Certifié');
+            const status = /ulis/i.test(subject) || ors === 21 ? 'PE' : (/agr/i.test(rawStatut) ? 'Agrégé' : (/bmp|tzr|contractuel/i.test(rawStatut) ? rawStatut : 'Certifié'));
 
             imported.push({ name: fullName, subject, status, ors, hsa, decharge: 0, dech_ext: 0, csd: 0, bmp: 0, pacte: 0 });
         }
