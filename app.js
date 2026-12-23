@@ -7594,6 +7594,16 @@ function exportTeacherServicePDF(tIdx) {
 // ------------------------------------------------------------------------------------------------
 // DIAGNOSTIC DE COUVERTURE (Tableau de bord)
 // ------------------------------------------------------------------------------------------------
+document.addEventListener('change', (e) => {
+    const target = e.target;
+    if (target && target.closest && target.closest('#repartition-content') && target.tagName === 'INPUT') {
+        setTimeout(() => {
+            if (typeof renderRHDisc === 'function') renderRHDisc();
+            if (typeof calculateRecap === 'function') calculateRecap();
+        }, 50);
+    }
+});
+
 function renderDiagnosticTable() {
     const tBody = document.getElementById('diagnostic-coverage-body');
     if (!tBody || !DATA) return;
