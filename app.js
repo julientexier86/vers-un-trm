@@ -58,8 +58,9 @@ const PRESETS = {
 
 const SUBJECT_MAPPING = {
     // Lettres & Langues
-    "LET MODERN": "Français", "LET CLASS": "Français", "FRANCAIS": "Français", "LETTRES MODERNES": "Français",
-    "LITT.  MODERNES": "Français", "LITT. CLASSIQUES": "Français", "MODERN": "Français", "CLASS": "Français",
+    "LET MODERN": "Français", "FRANCAIS": "Français", "LETTRES MODERNES": "Français",
+    "LITT.  MODERNES": "Français", "MODERN": "Français",
+    "LET CLASS": "LCA Latin", "LITT. CLASSIQUES": "LCA Latin", "CLASS": "LCA Latin",
     "ANGLAIS": "LV1 Anglais", "ESPAGNOL": "LV2 Espagnol", 
     "ALLEMAND": "LV2 Allemand", "ITALIEN": "LV2 Italien",
     "ANGLAIS LCE": "LV1 Anglais", "LANGUE ET LITTERATURE ANGLAISE": "LV1 Anglais",
@@ -1183,7 +1184,7 @@ async function addSubject(){ const s=(await uiPrompt("Nom ?")); if(s && !DATA.su
 
 function cleanDuplicateSubjects() {
     const mergeMap = {
-        'CLASS': 'Français', 'MODERN': 'Français', 'LETTRES': 'Français', 'LET MODERN': 'Français', 'LET CLASS': 'Français',
+        'MODERN': 'Français', 'LETTRES': 'Français', 'LET MODERN': 'Français',
         'MUSICA': 'Education Musicale', 'PLAST': 'Arts Plast.'
     };
     const toRemove = DATA.subjects.filter(s => mergeMap[s.toUpperCase()] && DATA.subjects.includes(mergeMap[s.toUpperCase()]));
@@ -1665,13 +1666,13 @@ function autoDispatchServices() {
         }
 
         classBlocks.forEach(blk => {
-            // Priorité 1 : prof qui n'a pas encore atteint son ORS (hors le plus jeune si d'autres peuvent compléter)
-            let chosen = profs.find(p => (teacherLoad[p.idx] + blk.hrs) <= p.expectedORS + 0.01);
-            // Priorité 2 : si un prof (non dernier) est encore sous son ORS (ex: 17h/18h), lui donner une classe même au-delà de +2 HSA pour éviter tout sous-service
+            // Priorité 1 : charger les titulaires (hors le plus jeune) jusqu'à ORS + 2 HSA pour maximiser les HSA et libérer des HP (CSD)
+            let chosen = profs.find((p, pIdx) => (profs.length === 1 || pIdx < profs.length - 1) && (teacherLoad[p.idx] + blk.hrs) <= p.maxCap + 0.01);
+            // Priorité 2 : si un prof (non dernier) est encore sous son ORS, lui donner une classe même au-delà de +2 HSA pour éviter tout sous-service
             if (!chosen) {
                 chosen = profs.find((p, pIdx) => pIdx < profs.length - 1 && teacherLoad[p.idx] < p.expectedORS - 0.05);
             }
-            // Priorité 3 : n'importe quel prof ayant de la marge jusqu'à +2 HSA
+            // Priorité 3 : le/la plus jeune (dans la limite de ORS + 2 HSA)
             if (!chosen) {
                 chosen = profs.find(p => (teacherLoad[p.idx] + blk.hrs) <= p.maxCap + 0.01);
             }
