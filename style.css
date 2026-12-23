@@ -816,3 +816,6 @@ body.dark-mode { --light: #23224a; }
 .recap-ecarts { grid-column: 1 / -1; border: 2px solid #b3261e; }
 .recap-alerte { color: #b3261e; font-weight: 600; white-space: nowrap; }
 body.dark-mode .recap-alerte { color: #ff9a91; }
+.recap-taux { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; font-size: .88rem; }
+.recap-taux input { width: 84px; padding: 6px 8px; }
+.recap-ecarts .btn { margin-top: 12px; }

@@ -2320,6 +2320,7 @@ function calculatePutativeDHG() {
     DATA.config.total = totalPutative;
     DATA.config.hp = hpVal;
     DATA.config.hsa = hsaVal;
+    DATA.config.hsaPct = hsaPct;
 
     const dhgInp = document.getElementById('global-dhg-display');
     const hpInp = document.getElementById('global-hp');
@@ -2346,7 +2347,7 @@ function updateGlobalDHG(source){
     let hp = parseFloat(hpEl.value), hsa = parseFloat(hsaEl.value);
     if (source === 'hp' && !isNaN(hp) && total > 0) hsa = Math.max(0, +(total - hp).toFixed(2));
     else if (source === 'hsa' && !isNaN(hsa) && total > 0) hp = Math.max(0, +(total - hsa).toFixed(2));
-    DATA.config.hp = isNaN(hp) ? 0 : hp; DATA.config.hsa = isNaN(hsa) ? 0 : hsa;
+    DATA.config.hp = isNaN(hp) ? 0 : hp; DATA.config.hsa = isNaN(hsa) ? 0 : hsa; delete DATA.config.hsaPct;
     hpEl.value = DATA.config.hp; hsaEl.value = DATA.config.hsa;
     saveData(); calculateRecap();
 }
@@ -5835,14 +5836,56 @@ function renderServiceRecap() {
     const ligne = (nom, dispo, use) => `<tr><td>${nom}</td><td>${fmt(dispo)}</td><td>${fmt(use)}</td><td class="${dispo - use < -0.05 ? 'recap-alerte' : ''}"><b>${fmt(dispo - use).replace('-', '−')}</b></td></tr>`;
     const cfg = DATA.config || {}, dHp = num(cfg.hp), dHsa = num(cfg.hsa);
     const equilibre = dHp + dHsa > 0 ? `<div class="recap-bloc recap-large"><h4>⚖️ Équilibre HP / HSA <span>${reste > 0.05 ? fmt(reste) + ' restent à attribuer' : 'tous les besoins sont attribués'}</span></h4>
-        <table><thead><tr><th></th><th>Notifié</th><th>Utilisé</th><th>Solde</th></tr></thead><tbody>${ligne('HP', dHp, hpUse)}${ligne('HSA', dHsa, hsaUse)}${ligne('Total', dHp + dHsa, hpUse + hsaUse)}</tbody></table></div>` : '';
+        <table><thead><tr><th></th><th>Dotation</th><th>Utilisé</th><th>Solde</th></tr></thead><tbody>${ligne('HP', dHp, hpUse)}${ligne('HSA', dHsa, hsaUse)}${ligne('Total', dHp + dHsa, hpUse + hsaUse)}</tbody></table>
+        <label class="recap-taux">Part de HSA dans la dotation : <input type="number" min="0" max="100" step="0.01" value="${escHtml(cfg.hsaPct ?? Math.round(dHsa / (dHp + dHsa) * 10000) / 100)}" onchange="setHsaPct(this.value)"> %</label></div>` : '';
 
     el.innerHTML = equilibre + table('🚗 Partent en CSD', csd, 'csd', ['Enseignant', 'Discipline', 'CSD', 'Destination'],
             t => t.csd_sub ? 'Interne : ' + escHtml(t.csd_sub) : 'Autre établissement')
         + table('⏱️ Heures supplémentaires (HSA)', hsa, 'hsa', ['Enseignant', 'Discipline', 'HSA', 'Service en classe'],
             t => fmt(getGlobalTeacherService(t.idx)) + (num(t.decharge) + num(t.dech_ext) > 0 ? ` + ${fmt(num(t.decharge) + num(t.dech_ext))} de décharge` : '') + (num(t.hsa) > 2 ? ' <span class="recap-alerte">plus de 2 HSA</span>' : ''))
         + (ecarts.length ? `<div class="recap-bloc recap-ecarts"><h4>⚠️ Fiches à ajuster <span>HSA ou CSD ne correspondent plus à la grille</span></h4><ul>
-        ${ecarts.map(x => `<li><b>${escHtml(x.t.name)}</b> : ${fmt(x.load)} attribuées, ${fmt(x.due)} d'après sa fiche (${x.load > x.due ? '+' : '−'}${fmt(Math.abs(x.load - x.due))})</li>`).join('')}</ul></div>` : '');
+        ${ecarts.map(x => `<li><b>${escHtml(x.t.name)}</b> : ${fmt(x.load)} attribuées, ${fmt(x.due)} d'après sa fiche (${x.load > x.due ? '+' : '−'}${fmt(Math.abs(x.load - x.due))})</li>`).join('')}</ul>
+        <button class="btn btn-primary btn-sm" onclick="ajusterFiches()" title="HSA et CSD externe recalculés d'après les heures de la grille">Aligner les HSA et les CSD sur la grille</button></div>` : '');
+}
+
+// Répartit la dotation entre HP et HSA selon un taux de HSA, à la demi-heure près
+function setHsaPct(val) {
+    const pct = parseFloat(String(val).replace(',', '.'));
+    const cfg = DATA.config, total = parseFloat(cfg.total) || (parseFloat(cfg.hp) || 0) + (parseFloat(cfg.hsa) || 0);
+    if (isNaN(pct) || pct < 0 || pct > 100 || total <= 0) return renderServiceRecap();
+    cfg.hsaPct = pct;
+    cfg.hsa = Math.round(total * pct / 100 * 2) / 2;
+    cfg.hp = total - cfg.hsa;
+    const hpEl = document.getElementById('global-hp'), hsaEl = document.getElementById('global-hsa');
+    if (hpEl) hpEl.value = cfg.hp;
+    if (hsaEl) hsaEl.value = cfg.hsa;
+    saveData();
+    calculateRecap();
+    renderServiceRecap();
+}
+
+// Aligne les fiches sur la grille : au-delà du service dû = HSA, en deçà = CSD externe
+function ajusterFiches() {
+    DATA.teachers.forEach((t, i) => {
+        if (isHorsDHG(t)) return;
+        const num = v => parseFloat(v) || 0, load = getGlobalTeacherService(i);
+        const due = num(t.ors) - num(t.decharge) - num(t.dech_ext);
+        if (Math.abs(load - (due - (t.csd_sub ? 0 : num(t.csd)) + num(t.hsa))) <= 0.05) return;
+        if (t.csd_sub && load < due) return; // complément interne : à régler à la main
+        t.hsa = Math.max(0, load - due);
+        if (!t.csd_sub) { t.csd = Math.max(0, due - load); t.csdAuto = t.csd; }
+        // Les HSA d'une autre matière ne peuvent pas dépasser celles du professeur
+        let libre = t.hsa;
+        Object.values(t.extraHours || {}).forEach(ex => {
+            const total = extraTotal(ex);
+            ex.hsa = Math.min(num(ex.hsa), libre);
+            ex.hp = total - ex.hsa;
+            libre -= ex.hsa;
+        });
+    });
+    saveData();
+    renderRepartition();
+    calculateRecap();
 }
 
 function renderRepartition() {
