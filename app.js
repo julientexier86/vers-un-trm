@@ -2370,7 +2370,12 @@ function loadSaveFile(input) {
     const r = new FileReader();
     r.onload = e => {
         try {
-            let loadedData = JSON.parse(e.target.result);
+            let loadedData = JSON.parse(String(e.target.result).replace(/^\uFEFF/, ''));
+            // Le sélecteur accepte tous les noms (.data-2, .data-3…) : c'est le contenu qui est contrôlé
+            if (!loadedData || !Array.isArray(loadedData.structure) || !Array.isArray(loadedData.teachers) || !Array.isArray(loadedData.subjects)) {
+                uiAlert(`❌ « ${f.name} » n'est pas une sauvegarde de Vers un TRM. Vos données actuelles n'ont pas été modifiées.`);
+                return;
+            }
             
             // --- MIGRATIONS & INITIALISATIONS ---
             // On garde les migrations existantes si elles sont définies dans ton code
@@ -2430,9 +2435,10 @@ function loadSaveFile(input) {
             
         } catch (err) {
             console.error("Erreur import:", err);
-            uiAlert("❌ Erreur : Le fichier semble corrompu ou illisible.\n(Détails dans la console F12)");
+            uiAlert(`❌ « ${f.name} » n'a pas pu être lu.\n(Détail : ${err.message})`);
         }
     };
+    r.onerror = () => uiAlert(`❌ « ${f.name} » n'a pas pu être ouvert. S'il est dans un dossier synchronisé, vérifiez qu'il est bien téléchargé sur l'ordinateur.`);
     r.readAsText(f);
     input.value = '';
 }
@@ -2613,7 +2619,9 @@ function migrateV18toV19(data) {
 // --- FONCTION DE SAUVEGARDE SUR DISQUE (Correction) ---
 function downloadSaveFile() {
     DATA._scenarios = getScenarios(); // Les scénarios voyagent avec le fichier
-    const dateStr = new Date().toISOString().slice(0, 10);
+    // Heure dans le nom : deux exports du même jour ne deviennent plus « .data-2 »
+    const now = new Date(), p2 = n => String(n).padStart(2, '0');
+    const dateStr = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}_${p2(now.getHours())}h${p2(now.getMinutes())}m${p2(now.getSeconds())}`;
     const filename = `DHG_Manager_Export_${dateStr}.data`;
     
     // On convertit l'objet DATA en chaîne JSON propre

@@ -15,7 +15,7 @@
     <script src="vendor/jspdf-autotable-3.5.28.min.js"></script>
     <script src="vendor/pptxgenjs-3.12.0.bundle.js"></script>
 
-    <link rel="stylesheet" href="style.css?v=20261223aj">
+    <link rel="stylesheet" href="style.css?v=20261223ak">
 </head>
 <body>
 
@@ -43,7 +43,7 @@
         <p style="margin-top:25px; font-size:0.9rem; color:#555; border-top:1px solid var(--border-color); padding-top:15px;">
             Vous avez déjà un fichier ?<br>
             <button class="btn btn-dark btn-sm" style="margin-top:10px;" onclick="document.getElementById('load-file-input-overlay').click()">📂 Charger une sauvegarde</button>
-            <input type="file" id="load-file-input-overlay" style="display:none;" onchange="loadSaveFile(this)" accept=".data,.json">
+            <input type="file" id="load-file-input-overlay" style="display:none;" onchange="loadSaveFile(this)">
         </p>
     </div>
 </div>
@@ -80,7 +80,7 @@
     <div style="margin-top:auto; padding:20px;">
         <button id="theme-toggle-btn" class="btn btn-dark" style="width:100%; margin-bottom:10px; font-size:0.85rem; justify-content:center;" onclick="toggleTheme()">🌓 Mode Sombre</button>
         <button class="btn btn-primary" style="width:100%; margin-bottom:10px;" onclick="downloadSaveFile()">💾 Sauvegarder (.data)</button>
-        <input type="file" id="load-file-input" style="display:none;" onchange="loadSaveFile(this)" accept=".data,.json">
+        <input type="file" id="load-file-input" style="display:none;" onchange="loadSaveFile(this)">
         <button class="btn btn-dark" style="width:100%; font-size:0.85rem;" onclick="document.getElementById('load-file-input').click()">📂 Charger une sauvegarde</button>
         
         <hr style="border:0; border-top:1px solid rgba(255,255,255,0.2); margin:15px 0;">
@@ -863,8 +863,8 @@
 </div>
 
 <script src="dialogues.js"></script>
-<script src="app.js?v=20261223aj"></script>
-<script src="classeur.js?v=20261223aj"></script>
+<script src="app.js?v=20261223ak"></script>
+<script src="classeur.js?v=20261223ak"></script>
 
 <div id="comparison-modal-overlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(35,40,42,0.5); z-index:10000; justify-content:center; align-items:center; backdrop-filter:blur(3px);">
     <div style="background:var(--bg-card); padding:25px; border-radius:10px; width:800px; max-width:95%; box-shadow:0 10px 25px rgba(0,0,0,0.2); display:flex; flex-direction:column; max-height:90vh; color:var(--text-main);">
