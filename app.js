@@ -639,6 +639,8 @@ function renderStructure() {
             <td style="font-weight:bold; color:var(--primary)">${besoin.toFixed(1)} h</td>
             <td>
                 <div style="display:flex; gap:5px; justify-content:center;">
+                    <button class="btn-sm" style="background:#e2e8f0; color:#1e293b;" onclick="simulateDivDelta(${escHtml(idx)}, -1)" title="Simuler -1 division">-1 div</button>
+                    <button class="btn-sm" style="background:#dbeafe; color:#1e40af;" onclick="simulateDivDelta(${escHtml(idx)}, 1)" title="Simuler +1 division">+1 div</button>
                     <button class="btn-sm btn-warning" onclick="renameLevel(${escHtml(idx)})">✏️</button>
                     <button class="btn-sm btn-danger" onclick="deleteLevel(${escHtml(idx)})">🗑️</button>
                 </div>
@@ -766,9 +768,12 @@ function calculateNeeds() {
                     const cfg = DATA.levelConfig[lvl.level][s] || {base:0, marge:0, coef:1.0};
                     const coef = cfg.coef || 1.0;
                     const hours = (cfg.base||0) + (cfg.marge||0);
+                    const barrettes = (DATA.barrettes || []).filter(b => b.subject === s && b.level === lvl.level);
+                    const groupedClasses = new Set(barrettes.flatMap(b => b.classes || []));
                     
                     for(let i=0; i<lvl.div; i++) {
                         const c = `${prefix}${String.fromCharCode(65+i)}`;
+                        if (groupedClasses.has(c)) continue;
                         if (DATA.classOverrides[c] && DATA.classOverrides[c][s]) {
                             const ov = DATA.classOverrides[c][s];
                             n[s] += ((ov.base||0) + (ov.marge||0)) * coef;
@@ -776,6 +781,9 @@ function calculateNeeds() {
                             n[s] += hours * coef; 
                         }
                     }
+                    barrettes.forEach(b => {
+                        n[s] += (parseFloat(b.groups) || 1) * hours * coef;
+                    });
                 }
             });
         }
@@ -861,7 +869,24 @@ function renderLevelGrid(idx) {
         return (!m.levels || m.levels.includes(name));
     });
 
-    let h = `<div class="grid-wrapper"><table class="grid-table">
+    let h = `<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px; padding:8px 12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <select id="floor-profile-select" style="padding:6px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.84rem; background:#fff;">
+                <option value="auto">Profil auto (${DATA.type || 'college'})</option>
+                <option value="college">Collège standard</option>
+                <option value="college_rep">Collège REP / REP+ (+marge)</option>
+                <option value="lgt">Lycée (LGT)</option>
+                <option value="lp">Lycée Pro (Bac Pro)</option>
+            </select>
+            <button class="btn btn-primary" style="padding:6px 12px; font-size:0.85rem;" onclick="prefillFloorHours('${safeName}')">📏 Pré-remplir horaires planchers (${name})</button>
+            <button class="btn" style="padding:6px 12px; font-size:0.85rem; background:#fff; border:1px solid #cbd5e1; color:#1e293b;" onclick="openBarrettesModal('${safeName}')">🔗 Barrettes / Groupes (${(DATA.barrettes||[]).filter(b=>b.level===name).length})</button>
+        </div>
+        <div style="font-size:0.8rem; color:#64748b;">
+            <span style="display:inline-block; width:10px; height:10px; background:#fdecea; border:1px solid #e74c3c; border-radius:2px; margin-right:4px;"></span>
+            Sous le plancher réglementaire
+        </div>
+    </div>
+    <div class="grid-wrapper"><table class="grid-table">
     <thead>
         <tr>
             <th class="th-class" style="vertical-align:bottom; padding-bottom:10px;"><span style="font-size:1.1rem; color:#2c3e50;">${escHtml(name)}</span></th>
@@ -919,8 +944,12 @@ function renderLevelGrid(idx) {
             } else {
                 let v = isOv && DATA.classOverrides[c][s] ? DATA.classOverrides[c][s] : DATA.levelConfig[name][s];
                 const cellTotal = ((v.base||0) + (v.marge||0)) * (DATA.levelConfig[name][s].coef || 1.0);
+                const floor = getFloorHours(name, s);
+                const isBelowFloor = floor > 0 && ((v.base||0) + (v.marge||0)) < floor;
+                const tdStyle = `${isOv?'':'opacity:0.6; pointer-events:none;'} ${isBelowFloor ? 'background:#fdecea; border:1px solid #e74c3c;' : ''}`;
+                const tdTitle = isBelowFloor ? `title="Sous le plancher réglementaire (${floor}h)"` : '';
                 rowT += cellTotal; colTotals[s] += cellTotal; 
-                h += `<td style="${isOv?'':'opacity:0.6; pointer-events:none;'}"><div class="vertical-stack"><input class="inp-hours" value="${escHtml(v.base)}" onchange="updOv(${jsArg(c)},${jsArg(s)},'base',this.value)"><input class="inp-marge" value="${escHtml(v.marge)}" onchange="updOv(${jsArg(c)},${jsArg(s)},'marge',this.value)"></div></td>`;
+                h += `<td style="${tdStyle}" ${tdTitle}><div class="vertical-stack"><input class="inp-hours" value="${escHtml(v.base)}" onchange="updOv(${jsArg(c)},${jsArg(s)},'base',this.value)"><input class="inp-marge" value="${escHtml(v.marge)}" onchange="updOv(${jsArg(c)},${jsArg(s)},'marge',this.value)"></div></td>`;
             }
         });
         grandTotalLevel += rowT;
@@ -1153,6 +1182,155 @@ async function addSubject(){ const s=(await uiPrompt("Nom ?")); if(s && !DATA.su
 } }
 
 async function delSubject(s) { if((await uiConfirm("Supprimer ?"))) { DATA.subjects=DATA.subjects.filter(sub=>sub!==s); delete DATA.subjectMeta[s]; Object.keys(DATA.levelConfig).forEach(l=>delete DATA.levelConfig[l][s]); saveData(); renderSubjectsConfig(); renderGridSystem(); renderRH(); } }
+function openBarrettesModal(levelName) {
+    if (!DATA.barrettes) DATA.barrettes = [];
+    const existing = document.getElementById('barrettes-modal-overlay');
+    if (existing) existing.remove();
+
+    const lvl = DATA.structure.find(l => l.level === levelName);
+    const prefix = getLevelPrefix(levelName);
+    const classes = [];
+    if (lvl) {
+        for (let i = 0; i < (lvl.div || 0); i++) classes.push(`${prefix}${String.fromCharCode(65 + i)}`);
+    }
+    const subjects = DATA.subjects.filter(s => {
+        const m = DATA.subjectMeta?.[s];
+        return m && !m.isEds && m.mode === 'div' && (!m.levels || m.levels.includes(levelName));
+    });
+    const lvlBarrettes = DATA.barrettes.map((b, idx) => ({ ...b, idx })).filter(b => b.level === levelName);
+
+    const overlay = document.createElement('div');
+    overlay.id = 'barrettes-modal-overlay';
+    overlay.style = 'position:fixed; inset:0; background:rgba(15,23,42,0.55); z-index:10000; display:flex; align-items:center; justify-content:center; padding:16px;';
+    overlay.innerHTML = `<div style="background:#fff; border-radius:12px; max-width:620px; width:100%; padding:20px; box-shadow:0 20px 40px rgba(0,0,0,0.2); max-height:90vh; overflow-y:auto;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+            <h3 style="margin:0;">🔗 Barrettes & Regroupements — ${levelName}</h3>
+            <button onclick="document.getElementById('barrettes-modal-overlay').remove()" style="border:none; background:none; font-size:1.3rem; cursor:pointer;">✕</button>
+        </div>
+        <p style="font-size:0.84rem; color:#64748b; margin-top:0;">Regroupez plusieurs classes sur une matière (LV2, LCA, groupes de besoin) pour compter un nombre de groupes au lieu d'une heure par classe.</p>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;">
+            <div>
+                <label style="font-size:0.78rem; font-weight:600;">Matière</label>
+                <select id="bar-sub" style="width:100%; padding:6px;">${subjects.map(s => `<option value="${s}">${s}</option>`).join('')}</select>
+            </div>
+            <div>
+                <label style="font-size:0.78rem; font-weight:600;">Nombre de groupes</label>
+                <input type="number" id="bar-groups" value="1" min="1" step="1" style="width:100%; padding:6px;">
+            </div>
+            <div style="grid-column:1/-1;">
+                <label style="font-size:0.78rem; font-weight:600;">Classes regroupées</label>
+                <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px;">
+                    ${classes.map(c => `<label style="font-size:0.82rem; display:flex; align-items:center; gap:4px;"><input type="checkbox" class="bar-cls-cb" value="${c}" checked> ${DATA.classNames?.[c] || c}</label>`).join('')}
+                </div>
+            </div>
+            <div style="grid-column:1/-1; text-align:right;">
+                <button class="btn btn-primary" style="padding:6px 14px;" onclick="addBarrette('${levelName.replace(/'/g, "\\'")}')">+ Ajouter la barrette</button>
+            </div>
+        </div>
+        <div>
+            <strong style="font-size:0.85rem;">Barrettes actives (${lvlBarrettes.length})</strong>
+            ${lvlBarrettes.length === 0 ? '<p style="font-size:0.82rem; color:#94a3b8;">Aucune barrette sur ce niveau.</p>' : lvlBarrettes.map(b => `
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid #e2e8f0; border-radius:6px; margin-top:6px; font-size:0.84rem;">
+                    <div><strong>${b.subject}</strong> : ${(b.classes||[]).join(', ')} → <strong>${b.groups} groupe(s)</strong></div>
+                    <button onclick="delBarrette(${b.idx}, '${levelName.replace(/'/g, "\\'")}')" style="border:none; background:#fee2e2; color:#b91c1c; border-radius:4px; padding:3px 8px; cursor:pointer;">Suppr.</button>
+                </div>
+            `).join('')}
+        </div>
+    </div>`;
+    document.body.appendChild(overlay);
+}
+
+function addBarrette(levelName) {
+    const subject = document.getElementById('bar-sub')?.value;
+    const groups = parseInt(document.getElementById('bar-groups')?.value) || 1;
+    const classes = Array.from(document.querySelectorAll('.bar-cls-cb:checked')).map(cb => cb.value);
+    if (!subject || classes.length === 0) return alert("Sélectionnez une matière et au moins une classe.");
+    if (!DATA.barrettes) DATA.barrettes = [];
+    DATA.barrettes.push({ level: levelName, subject, groups, classes });
+    saveData();
+    renderGridSystem();
+    if (typeof renderRH === 'function') renderRH();
+    if (typeof calculateRecap === 'function') calculateRecap();
+    openBarrettesModal(levelName);
+}
+
+function delBarrette(idx, levelName) {
+    if (!DATA.barrettes) return;
+    DATA.barrettes.splice(idx, 1);
+    saveData();
+    renderGridSystem();
+    if (typeof renderRH === 'function') renderRH();
+    if (typeof calculateRecap === 'function') calculateRecap();
+    openBarrettesModal(levelName);
+}
+
+function simulateDivDelta(idx, delta) {
+    const lvl = DATA.structure[idx];
+    if (!lvl) return;
+    const newDiv = Math.max(0, (parseInt(lvl.div) || 0) + delta);
+    if (newDiv === lvl.div) return;
+    const newAvg = newDiv > 0 ? (lvl.students / newDiv) : 0;
+    const diffHours = delta * (parseFloat(lvl.target) || 0);
+    const etp = diffHours / 18;
+    const boxId = 'div-sim-box';
+    let box = document.getElementById(boxId);
+    if (!box) {
+        box = document.createElement('div');
+        box.id = boxId;
+        const tbody = document.getElementById('structure-body');
+        if (tbody && tbody.closest('table')) tbody.closest('table').insertAdjacentElement('afterend', box);
+    }
+    const sign = diffHours >= 0 ? '+' : '';
+    box.innerHTML = `<div style="margin-top:12px; padding:12px 16px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; font-size:0.88rem; color:#1e3a8a;">
+        <div>
+            <strong>🎛️ Simulation ${lvl.level} (${delta > 0 ? '+1' : '-1'} division) :</strong>
+            ${lvl.div} → <strong>${newDiv}</strong> classes |
+            Effectif/classe : <strong>${newAvg.toFixed(1)}</strong> élèves |
+            Impact DGH : <strong>${sign}${diffHours.toFixed(1)} h</strong> (${sign}${etp.toFixed(2)} ETP)
+        </div>
+        <div style="display:flex; gap:8px;">
+            <button class="btn btn-primary" style="padding:5px 12px; font-size:0.82rem;" onclick="updStruct(${idx},'div',${newDiv}); document.getElementById('${boxId}')?.remove();">Appliquer</button>
+            <button class="btn" style="padding:5px 10px; font-size:0.82rem; background:#fff; border:1px solid #cbd5e1;" onclick="document.getElementById('${boxId}')?.remove();">Fermer</button>
+        </div>
+    </div>`;
+}
+
+function getFloorHours(levelName, subjectName, profileOverride) {
+    const prof = profileOverride && profileOverride !== 'auto' ? (profileOverride === 'college_rep' ? 'college' : profileOverride) : (DATA.type || 'college');
+    const preset = PRESETS[prof] || PRESETS.college;
+    if (preset && preset.subjects && preset.subjects[subjectName] && preset.subjects[subjectName][levelName] !== undefined) {
+        return parseFloat(preset.subjects[subjectName][levelName]) || 0;
+    }
+    for (const key of Object.keys(PRESETS)) {
+        const p = PRESETS[key];
+        if (p.subjects && p.subjects[subjectName] && p.subjects[subjectName][levelName] !== undefined) {
+            return parseFloat(p.subjects[subjectName][levelName]) || 0;
+        }
+    }
+    return 0;
+}
+
+function prefillFloorHours(levelName) {
+    if (!DATA.levelConfig[levelName]) DATA.levelConfig[levelName] = {};
+    const profileSel = document.getElementById('floor-profile-select')?.value || 'auto';
+    const hasExisting = DATA.subjects.some(s => (DATA.levelConfig[levelName][s]?.base || 0) > 0);
+    if (hasExisting && !confirm(`Pré-remplir les horaires planchers officiels pour le niveau ${levelName} ?\n(Les valeurs actuelles de la ligne "Off." seront remplacées, la colonne "Autonomie" et les coefficients seront conservés.)`)) {
+        return;
+    }
+    DATA.subjects.forEach(s => {
+        if (!DATA.levelConfig[levelName][s]) DATA.levelConfig[levelName][s] = { base: 0, marge: 0, coef: 1.0 };
+        const floor = getFloorHours(levelName, s, profileSel);
+        DATA.levelConfig[levelName][s].base = floor;
+        if (profileSel === 'college_rep' && floor > 0 && DATA.levelConfig[levelName][s].marge === 0) {
+            DATA.levelConfig[levelName][s].marge = 0.5;
+        }
+    });
+    saveData();
+    renderGridSystem();
+    if (typeof renderRH === 'function') renderRH();
+    if (typeof calculateRecap === 'function') calculateRecap();
+}
+
 function updLvl(l, s, k, v) {
     DATA.levelConfig[l][s][k] = parseFloat(v) || 0;
     saveData();
@@ -1730,6 +1908,34 @@ function renderRHDisc() {
     });
     Object.values(needs).forEach(v=>realBesoin+=v);
     const realApport = realHP + realHSA;
+
+    // Synthèse BMP & Moyens provisoires par discipline
+    const bmpBySub = {};
+    let totalBmp = 0;
+    (DATA.teachers || []).forEach(t => {
+        const bmpVal = parseFloat(t.bmp) || 0;
+        const isProv = /bmp|tzr|contractuel/i.test(t.status || '');
+        const h = bmpVal > 0 ? bmpVal : (isProv ? ((parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.dech_ext) || 0)) : 0);
+        if (h > 0 && t.subject) {
+            bmpBySub[t.subject] = (bmpBySub[t.subject] || 0) + h;
+            totalBmp += h;
+        }
+    });
+    const tableEl = tBody.closest('table');
+    if (tableEl) {
+        let bmpBox = document.getElementById('bmp-summary-box');
+        if (!bmpBox) {
+            bmpBox = document.createElement('div');
+            bmpBox.id = 'bmp-summary-box';
+            tableEl.insertAdjacentElement('beforebegin', bmpBox);
+        }
+        const items = Object.entries(bmpBySub).map(([sub, hrs]) => `<span style="background:#fff; border:1px solid #bae6fd; padding:3px 8px; border-radius:12px; font-size:0.8rem;"><strong>${sub}</strong> : ${hrs.toFixed(1)} h</span>`).join(' ');
+        bmpBox.innerHTML = `<div style="margin-bottom:12px; padding:10px 14px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:8px; font-size:0.86rem; color:#0c4a6e; display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+            <strong>📋 Suivi BMP / Moyens provisoires :</strong>
+            <span>Total : <strong>${totalBmp.toFixed(1)} h</strong> (${(totalBmp / 18).toFixed(2)} ETP)</span>
+            ${items ? `<span style="margin-left:6px; display:flex; flex-wrap:wrap; gap:6px;">${items}</span>` : '<span style="color:#64748b;">Aucun BMP ou moyen provisoire saisi.</span>'}
+        </div>`;
+    }
 }
 function updateYear(v){ DATA.config.year=parseInt(v); saveData(); }
 // DGH = HP + HSA : en modifiant l'un des deux champs, l'autre est déduit de la dotation globale.
@@ -2679,6 +2885,114 @@ function calculateRecap() {
         let ratio = 0; if(globalDotation > 0) { ratio = (globalHsaInput / globalDotation) * 100; }
         document.getElementById('global-hsa-percent-display').innerText = ratio.toFixed(1) + "%";
     }
+    if (typeof renderPreCAAnomalies === 'function') renderPreCAAnomalies();
+}
+
+function renderPreCAAnomalies() {
+    const container = document.getElementById('pre-ca-anomalies');
+    if (!container || !DATA || !DATA.structure) return;
+
+    const alerts = [];
+    const totalDhg = parseFloat(DATA.config?.total || 0);
+    const needs = typeof calculateNeeds === 'function' ? calculateNeeds() : {};
+    const totalNeeds = Object.values(needs).reduce((a, b) => a + (parseFloat(b) || 0), 0);
+
+    // 1. Écart DGH vs Besoins
+    if (totalDhg > 0 && totalNeeds > totalDhg + 0.05) {
+        alerts.push({
+            level: 'danger',
+            title: 'Déficit budgétaire',
+            msg: `Les besoins (${totalNeeds.toFixed(1)} h) dépassent la DGH notifiée (${totalDhg.toFixed(1)} h) de ${(totalNeeds - totalDhg).toFixed(1)} h.`
+        });
+    }
+
+    // 2. Enseignants en sous-service ou dépassement d'HSA (> 2h)
+    const sousService = [];
+    const hsaExcess = [];
+    (DATA.teachers || []).forEach(t => {
+        const expected = (parseFloat(t.ors) || 0) - (parseFloat(t.csd) || 0) - (parseFloat(t.decharge) || 0) - (parseFloat(t.dech_ext) || 0);
+        const hsa = parseFloat(t.hsa) || 0;
+        let assigned = 0;
+        Object.keys(DATA.assignments || {}).forEach(k => {
+            if (DATA.assignments[k] === t.name && k.includes('|') && !k.endsWith('|PP')) {
+                const [classId, sub] = k.split('|');
+                const lvl = DATA.structure.find(l => classId.startsWith(getLevelPrefix(l.level)));
+                if (lvl) {
+                    const isOv = DATA.classOverrides?.[classId]?.[sub];
+                    const cfg = isOv || DATA.levelConfig?.[lvl.level]?.[sub];
+                    if (cfg) assigned += ((parseFloat(cfg.base) || 0) + (parseFloat(cfg.marge) || 0)) * (parseFloat(cfg.coef) || 1);
+                }
+            }
+        });
+        if (expected > 0 && assigned > 0 && assigned < expected - 0.1) {
+            sousService.push(`${t.name} (${assigned.toFixed(1)}/${expected.toFixed(1)}h)`);
+        }
+        if (hsa > 2.0) {
+            hsaExcess.push(`${t.name} (${hsa.toFixed(1)}h)`);
+        }
+    });
+    if (sousService.length > 0) {
+        alerts.push({ level: 'warning', title: `${sousService.length} poste(s) en sous-service`, msg: sousService.slice(0, 4).join(', ') + (sousService.length > 4 ? '…' : '') });
+    }
+    if (hsaExcess.length > 0) {
+        alerts.push({ level: 'warning', title: `${hsaExcess.length} dépassement(s) > 2 HSA`, msg: hsaExcess.slice(0, 4).join(', ') + (hsaExcess.length > 4 ? '…' : '') });
+    }
+
+    // 3. Classes sans PP & matières sous le plancher
+    const noPP = [];
+    const belowFloor = [];
+    const allPrefixes = DATA.structure.map(l => getLevelPrefix(l.level));
+    DATA.structure.forEach((lvl, idx) => {
+        const prefix = allPrefixes[idx];
+        for (let i = 0; i < (lvl.div || 0); i++) {
+            const c = `${prefix}${String.fromCharCode(65 + i)}`;
+            const disp = DATA.classNames?.[c] || c;
+            if (!DATA.assignments?.[c + '|PP']) noPP.push(disp);
+            DATA.subjects.forEach(s => {
+                const m = DATA.subjectMeta?.[s];
+                if (!m || m.isEds || m.mode === 'etab' || m.mode === 'level') return;
+                if (m.levels && !m.levels.includes(lvl.level)) return;
+                const floor = getFloorHours(lvl.level, s);
+                if (floor > 0) {
+                    const isOv = DATA.classOverrides?.[c]?.[s];
+                    const cfg = isOv || DATA.levelConfig?.[lvl.level]?.[s];
+                    const hrs = (parseFloat(cfg?.base) || 0) + (parseFloat(cfg?.marge) || 0);
+                    if (hrs < floor) belowFloor.push(`${disp} (${s})`);
+                }
+            });
+        }
+    });
+    if (noPP.length > 0) {
+        alerts.push({ level: 'info', title: `${noPP.length} classe(s) sans Professeur Principal`, msg: noPP.slice(0, 6).join(', ') + (noPP.length > 6 ? '…' : '') });
+    }
+    if (belowFloor.length > 0) {
+        alerts.push({ level: 'danger', title: `${belowFloor.length} horaire(s) sous le plancher`, msg: belowFloor.slice(0, 5).join(', ') + (belowFloor.length > 5 ? '…' : '') });
+    }
+
+    if (alerts.length === 0) {
+        container.innerHTML = `<div style="padding:10px 14px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:8px; color:#065f46; font-size:0.88rem; display:flex; align-items:center; gap:8px;">
+            <span>✅</span> <strong>Contrôle pré-CA :</strong> Aucune anomalie détectée (DGH, services, planchers et PP conformes).
+        </div>`;
+        return;
+    }
+
+    const colorMap = {
+        danger: { bg: '#fef2f2', border: '#fecaca', text: '#991b1b', icon: '🚨' },
+        warning: { bg: '#fffbeb', border: '#fde68a', text: '#92400e', icon: '⚠️' },
+        info: { bg: '#eff6ff', border: '#bfdbfe', text: '#1e40af', icon: 'ℹ️' }
+    };
+    container.innerHTML = `<div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:12px 16px;">
+        <div style="font-weight:700; font-size:0.92rem; color:#1e293b; margin-bottom:8px;">🛡️ Assistant d'anomalies pré-CA (${alerts.length})</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:8px;">
+            ${alerts.map(a => {
+                const c = colorMap[a.level];
+                return `<div style="background:${c.bg}; border:1px solid ${c.border}; color:${c.text}; padding:8px 10px; border-radius:6px; font-size:0.82rem;">
+                    <div style="font-weight:700;">${c.icon} ${a.title}</div>
+                    <div style="opacity:0.9; margin-top:2px;">${a.msg}</div>
+                </div>`;
+            }).join('')}
+        </div>
+    </div>`;
 }
 function renderFinalKPIs(need, apport, hsa) {
     const totalEl = document.getElementById('recap-total');
