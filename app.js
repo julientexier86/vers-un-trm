@@ -1650,11 +1650,17 @@ function autoDispatchServices() {
         const totalNeedSub = classBlocks.reduce((a, b) => a + b.hrs, 0);
         const totalOrsSub = profs.reduce((a, p) => a + p.expectedORS, 0);
         if (profs.length > 1 && totalOrsSub > totalNeedSub + 0.5) {
-            const choice = prompt(`⚠️ Surplus en ${s} (Besoin : ${totalNeedSub.toFixed(1)}h / ORS : ${totalOrsSub.toFixed(1)}h).\nQui est l'enseignant(e) le/la plus jeune (prendra le sous-service / CSD en priorité) ?\n` + profs.map((p, i) => `${i + 1}. ${p.t.name}`).join('\n'), String(profs.length));
-            const yIdx = (parseInt(choice, 10) || profs.length) - 1;
-            if (profs[yIdx]) {
-                const youngest = profs.splice(yIdx, 1)[0];
-                profs.push(youngest); // Placé en dernier : servi après les plus anciens
+            const choice = prompt(`⚠️ Surplus en ${s} (Besoin : ${totalNeedSub.toFixed(1)}h / ORS : ${totalOrsSub.toFixed(1)}h).\nQui est le/la plus jeune (prendra le sous-service / CSD en priorité) ?\n(Si le poste disparaît, indiquez aussi le 2e plus jeune séparé par une virgule, ex: "4, 2")\n` + profs.map((p, i) => `${i + 1}. ${p.t.name}`).join('\n'), String(profs.length));
+            if (choice) {
+                const indices = choice.split(',').map(x => parseInt(x.trim(), 10) - 1).filter(i => !isNaN(i) && i >= 0 && i < profs.length);
+                const orderedEnd = [];
+                const seen = new Set();
+                indices.forEach(idx => {
+                    if (!seen.has(idx)) { seen.add(idx); orderedEnd.push(profs[idx]); }
+                });
+                const rest = profs.filter((_, i) => !seen.has(i));
+                // orderedEnd[0] = le plus jeune (tout à la fin), orderedEnd[1] = 2e plus jeune (juste avant)
+                profs = [...rest, ...orderedEnd.reverse()];
             }
         }
 
