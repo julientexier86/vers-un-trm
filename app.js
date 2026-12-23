@@ -2141,8 +2141,15 @@ function updateGlobalDHG(source){
     saveData(); calculateRecap();
 }
 function saveData(a){ 
-    localStorage.setItem('DHG_Data_V9', JSON.stringify(DATA)); 
-    if (typeof pushState === 'function') pushState();
+    try {
+        localStorage.setItem('DHG_Data_V9', JSON.stringify(DATA)); 
+    } catch (e) {
+        if (DATA && Array.isArray(DATA.undoStack)) {
+            DATA.undoStack = DATA.undoStack.slice(-2);
+            try { localStorage.setItem('DHG_Data_V9', JSON.stringify(DATA)); } catch (_) {}
+        }
+    }
+    if (typeof pushState === 'function') { try { pushState(); } catch (_) {} }
     if(a) uiAlert("✅ Sauvegardé"); 
 }
 
